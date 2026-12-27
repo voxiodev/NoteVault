@@ -64,19 +64,20 @@ test("public link enforces view-only vs editor permissions and token rotation in
   assert.equal(store.getPublicShare(token1), null);
   assert.equal(store.getPublicShare(rotated.data.publicToken).note.Title, "Updated Plan");
 
-  // Disable public link revokes token and invalidates access permanently
+  // Disable public link revokes token, invalidates access permanently, and deletes record when no collaborators exist
   const disabled = store.updateShareSettings(owner, "NOTE_1", { publicEnabled: false });
   assert.equal(disabled.data.publicEnabled, false);
   assert.equal(disabled.data.publicToken, "");
   assert.equal(store.getPublicShare(rotated.data.publicToken), null);
+  assert.equal(store.listOwnedShares(owner.userId).length, 0);
 
   // Re-enabling issues a brand new token; previously disabled token stays invalid
-  const reenabled = store.updateShareSettings(owner, "NOTE_1", { publicEnabled: true });
+  const reenabled = store.updateShareSettings(owner, "NOTE_1", { publicEnabled: true, note: sampleNote });
   assert.equal(reenabled.data.publicEnabled, true);
   assert.ok(reenabled.data.publicToken.length >= 32);
   assert.notEqual(reenabled.data.publicToken, rotated.data.publicToken);
   assert.equal(store.getPublicShare(rotated.data.publicToken), null);
-  assert.equal(store.getPublicShare(reenabled.data.publicToken).note.Title, "Updated Plan");
+  assert.equal(store.getPublicShare(reenabled.data.publicToken).note.Title, "Q4 Architecture Plan");
 });
 
 test("collaborator sharing enforces role permissions, blocks self-invite, and persists to disk", () => {
@@ -134,9 +135,10 @@ test("collaborator sharing enforces role permissions, blocks self-invite, and pe
     assert.equal(reloadedList.length, 1);
     assert.equal(reloadedList[0].note.Title, "Co-Authored Plan");
 
-    // Removing collaborator revokes access
+    // Removing last collaborator while public link is off revokes access and removes record
     reloadedStore.removeCollaborator(owner, "NOTE_2", "priya@sheetkeep.io");
     assert.equal(reloadedStore.listSharedWithUser("priya@sheetkeep.io").length, 0);
+    assert.equal(reloadedStore.listOwnedShares(owner.userId).length, 0);
   } finally {
     if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
   }

@@ -4065,7 +4065,43 @@ function cleanupSharesForNote_(ss, noteId, ownerId) {
   }
 }
 
-function upsertShareRowForNote_(ss, auth, noteId, params) {
+function deleteShareRowsOnly_(ss, noteId, ownerId) {
+  var shareSheet = ss.getSheetByName("Shared_Notes");
+  if (!shareSheet) return 0;
+  var sh = getHeaderMap_(shareSheet);
+  var sData = shareSheet.getDataRange().getValues();
+  var removed = 0;
+  for (var r = sData.length - 1; r >= 1; r--) {
+    if (
+      String(sData[r][sh.Note_ID] || "").trim() === noteId &&
+      String(sData[r][sh.Owner_ID] || "").trim() === ownerId
+    ) {
+      shareSheet.deleteRow(r + 1);
+      removed++;
+    }
+  }
+  return removed;
+}
+
+function buildEmptyShareRecord_(ownerId, ownerName, ownerEmail, noteId, noteObj, publicPermission, collaborators) {
+  return {
+    noteId: noteId,
+    ownerId: ownerId,
+    ownerName: ownerName || "NoteVault User",
+    ownerEmail: ownerEmail || "",
+    publicEnabled: false,
+    publicPermission: normalizeSharePermission_(publicPermission),
+    publicToken: "",
+    collaborators: Array.isArray(collaborators) ? collaborators : [],
+    note: noteObj || null,
+    version: 1,
+    lastEditedBy: "",
+    updatedAt: ""
+  };
+}
+
+function upsertShareRowForNote_(ss, auth, noteId, params, options) {
+  var opts = options || {};
   var ownerId = String(auth.rowData[auth.headerMap.User_ID] || "").trim();
   var ownerName = String(params.ownerName || "").trim() || cleanSheetText_(auth.rowData[auth.headerMap.Full_Name], "NoteVault User");
   var ownerEmail = String(params.ownerEmail || "").trim().toLowerCase() || cleanSheetText_(auth.rowData[auth.headerMap.Email], "").toLowerCase();
@@ -4086,6 +4122,7 @@ function upsertShareRowForNote_(ss, auth, noteId, params) {
       };
 
   var existing = findShareRowByNote_(ss, noteId, ownerId);
+  var existingCollabs = getCollaboratorsForNote_(ss, noteId, ownerId);
   var istNow = getISTNow_();
   var shareSheet = ss.getSheetByName("Shared_Notes");
   var sh = getHeaderMap_(shareSheet);
@@ -4093,6 +4130,11 @@ function upsertShareRowForNote_(ss, auth, noteId, params) {
   if (!existing) {
     var initPublicEnabled = params.publicEnabled !== undefined ? normalizePinned_(params.publicEnabled) : false;
     var initPerm = normalizeSharePermission_(params.publicPermission);
+    if (!initPublicEnabled && existingCollabs.length === 0 && !opts.ensureRow) {
+      return {
+        record: buildEmptyShareRecord_(ownerId, ownerName, ownerEmail, noteId, noteObj, initPerm, existingCollabs)
+      };
+    }
     var initToken = "";
     if (initPublicEnabled) {
       var candidate = normalizeShareTokenInput_(params.publicToken);
@@ -4119,7 +4161,7 @@ function upsertShareRowForNote_(ss, auth, noteId, params) {
     });
     appendPlainTextRow_(shareSheet, newRow);
     return {
-      record: formatShareRecord_(ss, newRow, sh, liveNoteMatch, null)
+      record: formatShareRecord_(ss, newRow, sh, liveNoteMatch, existingCollabs)
     };
   }
 
@@ -4136,6 +4178,12 @@ function upsertShareRowForNote_(ss, auth, noteId, params) {
 
   if (!nextEnabled) {
     nextToken = "";
+    if (existingCollabs.length === 0 && !opts.ensureRow) {
+      deleteShareRowsOnly_(ss, noteId, ownerId);
+      return {
+        record: buildEmptyShareRecord_(ownerId, ownerName, ownerEmail, noteId, noteObj, nextPerm, existingCollabs)
+      };
+    }
   } else if (!nextToken || rotateToken) {
     var requestedTok = normalizeShareTokenInput_(params.publicToken);
     if (requestedTok && (!rotateToken || requestedTok !== curToken) && !isShareTokenInUse_(ss, requestedTok, noteId)) {
@@ -4169,7 +4217,7 @@ function upsertShareRowForNote_(ss, auth, noteId, params) {
   }
 
   return {
-    record: formatShareRecord_(ss, rowData, sh, liveNoteMatch, null)
+    record: formatShareRecord_(ss, rowData, sh, liveNoteMatch, existingCollabs)
   };
 }
 
@@ -4463,7 +4511,7 @@ function handleAddCollaborator_(params) {
     return jsonResponse_({ success: false, message: "You already own this note." });
   }
 
-  var shareEnsure = upsertShareRowForNote_(ss, auth, noteId, params);
+  var shareEnsure = upsertShareRowForNote_(ss, auth, noteId, params, { ensureRow: true });
   if (shareEnsure.error) {
     return jsonResponse_({ success: false, message: shareEnsure.error });
   }
@@ -4542,24 +4590,30 @@ function handleRemoveCollaborator_(params) {
   }
 
   var shareMatch = findShareRowByNote_(ss, noteId, userId);
+  var remainingCollabs = getCollaboratorsForNote_(ss, noteId, userId);
+  var ownerName = cleanSheetText_(auth.rowData[auth.headerMap.Full_Name], "NoteVault User");
+  var ownerEmail = cleanSheetText_(auth.rowData[auth.headerMap.Email], "").toLowerCase();
+  var liveMatch = findNoteByIdAndOwner_(ss, noteId, userId);
   if (!shareMatch) {
     return jsonResponse_({
       success: true,
-      data: {
-        noteId: noteId,
-        ownerId: userId,
-        publicEnabled: false,
-        publicPermission: "view",
-        publicToken: "",
-        collaborators: []
-      }
+      data: buildEmptyShareRecord_(userId, ownerName, ownerEmail, noteId, liveMatch ? liveMatch.note : null, "view", remainingCollabs)
     });
   }
 
-  var liveMatch = findNoteByIdAndOwner_(ss, noteId, userId);
+  var isPublicEnabled = normalizePinned_(shareMatch.rowData[shareMatch.headerMap.Public_Enabled]);
+  if (!isPublicEnabled && remainingCollabs.length === 0) {
+    var prevPerm = normalizeSharePermission_(shareMatch.rowData[shareMatch.headerMap.Public_Permission]);
+    deleteShareRowsOnly_(ss, noteId, userId);
+    return jsonResponse_({
+      success: true,
+      data: buildEmptyShareRecord_(userId, ownerName, ownerEmail, noteId, liveMatch ? liveMatch.note : null, prevPerm, remainingCollabs)
+    });
+  }
+
   return jsonResponse_({
     success: true,
-    data: formatShareRecord_(ss, shareMatch.rowData, shareMatch.headerMap, liveMatch, null)
+    data: formatShareRecord_(ss, shareMatch.rowData, shareMatch.headerMap, liveMatch, remainingCollabs)
   });
 }
 

@@ -5002,7 +5002,11 @@ async function saveShareSettingsUpdate(patch, toastTitle, toastMessage) {
         shareModalData = res.data;
         renderShareModalState();
       }
-      ownedSharesMap.set(targetNoteId, res.data);
+      if (res.data.publicEnabled || (Array.isArray(res.data.collaborators) && res.data.collaborators.length > 0)) {
+        ownedSharesMap.set(targetNoteId, res.data);
+      } else {
+        ownedSharesMap.delete(targetNoteId);
+      }
       renderWorkspace();
       if (toastTitle) notify("success", toastTitle, toastMessage || "Saved successfully.", 2600);
     } else {
@@ -5071,7 +5075,11 @@ async function removeCollaboratorAccess(email) {
     });
     if (res && res.success && res.data) {
       shareModalData = res.data;
-      ownedSharesMap.set(shareModalNote.Note_ID, res.data);
+      if (res.data.publicEnabled || (Array.isArray(res.data.collaborators) && res.data.collaborators.length > 0)) {
+        ownedSharesMap.set(shareModalNote.Note_ID, res.data);
+      } else {
+        ownedSharesMap.delete(shareModalNote.Note_ID);
+      }
       renderShareModalState();
       renderWorkspace();
       notify("info", "Access Removed", "Removed " + email + " from this note.", 2400);

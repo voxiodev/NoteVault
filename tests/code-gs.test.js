@@ -455,6 +455,113 @@ test("Code.gs end-to-end sharing: public link toggle, view/edit, anonymous ?shar
   assert.equal(afterDelete.data.owned.length, 0);
 });
 
+test("Code.gs auto-deletes Shared_Notes row when public link is turned off with no collaborators, and preserves row while collaborators exist", () => {
+  const gas = createGasSandbox();
+  const owner = gas.callPost({
+    action: "signup",
+    fullName: "Alice Owner",
+    email: "alice@example.com",
+    username: "alice_row_del",
+    password: "password123",
+    pin: "1234"
+  }).data;
+
+  const noteId = gas.callPost({
+    action: "add",
+    userId: owner.userId,
+    sessionToken: owner.sessionToken,
+    title: "Temp Public Note",
+    content: "Will be turned off"
+  }).data.Note_ID;
+
+  const sharedSheet = gas.ss.getSheetByName("Shared_Notes");
+  assert.equal(sharedSheet.getDataRange().getValues().length, 1);
+
+  // Turning on public link creates a row in Shared_Notes
+  const enableRes = gas.callPost({
+    action: "update_share",
+    userId: owner.userId,
+    sessionToken: owner.sessionToken,
+    noteId,
+    publicEnabled: "true",
+    publicPermission: "view",
+    publicToken: "temp_row_delete_token_123456"
+  });
+  assert.equal(enableRes.success, true);
+  assert.equal(sharedSheet.getDataRange().getValues().length, 2);
+  assert.equal(gas.callGet({ action: "get_public_share", token: "temp_row_delete_token_123456" }).success, true);
+
+  // Turning off public link with no collaborators invalidates token AND deletes row from Shared_Notes
+  const disableRes = gas.callPost({
+    action: "update_share",
+    userId: owner.userId,
+    sessionToken: owner.sessionToken,
+    noteId,
+    publicEnabled: "false"
+  });
+  assert.equal(disableRes.success, true);
+  assert.equal(disableRes.data.publicEnabled, false);
+  assert.equal(disableRes.data.publicToken, "");
+  assert.equal(sharedSheet.getDataRange().getValues().length, 1);
+  assert.equal(gas.callGet({ action: "get_public_share", token: "temp_row_delete_token_123456" }).success, false);
+
+  // Calling update_share with publicEnabled:false when no row exists must NOT insert a dead row
+  const noopRes = gas.callPost({
+    action: "update_share",
+    userId: owner.userId,
+    sessionToken: owner.sessionToken,
+    noteId,
+    publicEnabled: "false",
+    publicPermission: "edit"
+  });
+  assert.equal(noopRes.success, true);
+  assert.equal(sharedSheet.getDataRange().getValues().length, 1);
+
+  // Re-enable public link AND add a collaborator -> row exists
+  const reenableRes = gas.callPost({
+    action: "update_share",
+    userId: owner.userId,
+    sessionToken: owner.sessionToken,
+    noteId,
+    publicEnabled: "true",
+    publicPermission: "view"
+  });
+  const secondToken = reenableRes.data.publicToken;
+  assert.notEqual(secondToken, "temp_row_delete_token_123456");
+  gas.callPost({
+    action: "add_collaborator",
+    userId: owner.userId,
+    sessionToken: owner.sessionToken,
+    noteId,
+    email: "friend@example.com",
+    permission: "view"
+  });
+  assert.equal(sharedSheet.getDataRange().getValues().length, 2);
+
+  // Turning off public link while a collaborator exists keeps the row (with link invalidated)
+  gas.callPost({
+    action: "update_share",
+    userId: owner.userId,
+    sessionToken: owner.sessionToken,
+    noteId,
+    publicEnabled: "false"
+  });
+  assert.equal(sharedSheet.getDataRange().getValues().length, 2);
+  assert.equal(gas.callGet({ action: "get_public_share", token: secondToken }).success, false);
+
+  // Removing the last collaborator while public link is OFF deletes the Shared_Notes row automatically
+  const remRes = gas.callPost({
+    action: "remove_collaborator",
+    userId: owner.userId,
+    sessionToken: owner.sessionToken,
+    noteId,
+    email: "friend@example.com"
+  });
+  assert.equal(remRes.success, true);
+  assert.equal(remRes.data.collaborators.length, 0);
+  assert.equal(sharedSheet.getDataRange().getValues().length, 1);
+});
+
 test("Code.gs update_profile updates name and email/username, blocks duplicates, and syncs shares", () => {
   const gas = createGasSandbox();
 
