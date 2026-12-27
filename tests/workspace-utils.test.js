@@ -867,3 +867,71 @@ test("permanent media helpers extract Drive IDs, build permanent URLs, serialize
   assert.notEqual(sigWithout, sigWith);
 });
 
+test("SheetKeepThemes supports aurora & custom gradient presets and workspace-utils preserves Background", () => {
+  const {
+    reconcileOptimisticNote,
+    computeNotesListSignature
+  } = require("../js/workspace-utils.js");
+  const themes = require("../js/note-backgrounds.js");
+
+  assert.ok(themes.BACKGROUNDS.some((b) => b.key === "aurora_gradient"));
+  assert.ok(themes.BACKGROUNDS.some((b) => b.key === "custom_gradient" && b.isCustomPreset));
+  assert.ok(Array.isArray(themes.CUSTOM_GRADIENTS) && themes.CUSTOM_GRADIENTS.length >= 6);
+
+  assert.deepEqual(themes.parseCustomGradientKey("grad:#6366F1:#EC4899:135"), {
+    key: "grad:#6366f1:#ec4899:135",
+    color1: "#6366f1",
+    color2: "#ec4899",
+    angle: 135
+  });
+  assert.equal(themes.normalizeBackgroundKey("GRAD:#0EA5E9:#10B981:90"), "grad:#0ea5e9:#10b981:90");
+  assert.equal(themes.normalizeBackgroundKey("invalid_bg"), "none");
+
+  const darkGrad = themes.getBackgroundTheme("grad:#1e1b4b:#312e81:135");
+  assert.equal(darkGrad.isCustomGradient, true);
+  assert.equal(darkGrad.isLightSurface, false);
+  assert.equal(darkGrad.textColor, "#F8FAFC");
+  assert.ok(darkGrad.url.startsWith("data:image/svg+xml"));
+
+  const lightGrad = themes.getBackgroundTheme("grad:#e0e7ff:#fce7f3:135");
+  assert.equal(lightGrad.isCustomGradient, true);
+  assert.equal(lightGrad.isLightSurface, true);
+  assert.equal(lightGrad.textColor, "#161D2B");
+
+  const rec = reconcileOptimisticNote(
+    [
+      {
+        Note_ID: "TEMP_1",
+        Title: "Draft",
+        Background: "grad:#6366f1:#ec4899:135",
+        _localEdited: true
+      }
+    ],
+    "TEMP_1",
+    {
+      Note_ID: "NOTE_1",
+      Title: "Server",
+      Background: "none"
+    }
+  );
+  assert.equal(rec.mergedNote.Background, "grad:#6366f1:#ec4899:135");
+
+  assert.notEqual(
+    computeNotesListSignature([{ Note_ID: "N1", Background: "none" }]),
+    computeNotesListSignature([{ Note_ID: "N1", Background: "grad:#6366f1:#ec4899:135" }])
+  );
+
+  assert.deepEqual(
+    themes.SHEET_COLORS.map((c) => c.label),
+    ["Default", "Red", "Orange", "Yellow", "Green", "Blue", "Indigo", "Violet"]
+  );
+  assert.deepEqual(
+    themes.SHEET_COLORS.map((c) => c.key),
+    ["white", "red", "orange", "yellow", "green", "blue", "indigo", "violet"]
+  );
+  assert.equal(themes.getSheetColor("violet").label, "Violet");
+  assert.equal(themes.getSheetColor("coral").key, "red");
+  assert.equal(themes.getSheetColor("mint").key, "green");
+});
+
+

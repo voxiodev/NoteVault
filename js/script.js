@@ -100,6 +100,38 @@ const NOTE_COLORS = [
     lightBorder: "#FDA4AF",
     lightBadgeBg: "#FFE4E6",
     lightBadgeText: "#9F1239"
+  },
+  {
+    key: "coral",
+    label: "Coral",
+    swatch: "#F43F5E",
+    accent: "#F43F5E",
+    bg: "#211622",
+    surface: "linear-gradient(180deg, rgba(244,63,94,0.16) 0%, #211622 46%)",
+    border: "rgba(251,113,133,0.34)",
+    badgeBg: "rgba(244,63,94,0.15)",
+    badgeText: "#FDA4AF",
+    lightBg: "#FFFFFF",
+    lightSurface: "linear-gradient(180deg, rgba(255,228,230,0.82) 0%, #FFFFFF 52%)",
+    lightBorder: "#FB7185",
+    lightBadgeBg: "#FFE4E6",
+    lightBadgeText: "#9F1239"
+  },
+  {
+    key: "indigo",
+    label: "Dusk Indigo",
+    swatch: "#6366F1",
+    accent: "#818CF8",
+    bg: "#161B2E",
+    surface: "linear-gradient(180deg, rgba(99,102,241,0.18) 0%, #161B2E 46%)",
+    border: "rgba(129,140,248,0.34)",
+    badgeBg: "rgba(99,102,241,0.16)",
+    badgeText: "#C7D2FE",
+    lightBg: "#FFFFFF",
+    lightSurface: "linear-gradient(180deg, rgba(224,231,255,0.82) 0%, #FFFFFF 52%)",
+    lightBorder: "#A5B4FC",
+    lightBadgeBg: "#E0E7FF",
+    lightBadgeText: "#3730A3"
   }
 ];
 
@@ -376,6 +408,9 @@ let selectedReminderAt = "";
 let composerReminderOpen = false;
 let editColor = "white";
 let editBackground = "none";
+let customGradientPanelOpen = false;
+let lastCustomGradientKey = "grad:#6366f1:#ec4899:135";
+let bgServerSyncTimer = null;
 let editFontSize = 15;
 let editHistory = [];
 let editHistoryIndex = -1;
@@ -768,8 +803,92 @@ function getInitials(name) {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
+const RAINBOW_CARD_COLORS = {
+  red: {
+    key: "red",
+    label: "Red",
+    swatch: "#EF4444",
+    accent: "#EF4444",
+    bg: "#211419",
+    surface: "linear-gradient(180deg, rgba(239,68,68,0.20) 0%, #211419 48%)",
+    border: "rgba(248,113,113,0.40)",
+    badgeBg: "rgba(239,68,68,0.16)",
+    badgeText: "#FCA5A5",
+    lightBg: "#FFFFFF",
+    lightSurface: "linear-gradient(180deg, rgba(254,226,226,0.90) 0%, #FFFFFF 54%)",
+    lightBorder: "#FCA5A5",
+    lightBadgeBg: "#FEE2E2",
+    lightBadgeText: "#991B1B"
+  },
+  orange: {
+    key: "orange",
+    label: "Orange",
+    swatch: "#F97316",
+    accent: "#F97316",
+    bg: "#211813",
+    surface: "linear-gradient(180deg, rgba(249,115,22,0.20) 0%, #211813 48%)",
+    border: "rgba(251,146,60,0.40)",
+    badgeBg: "rgba(249,115,22,0.16)",
+    badgeText: "#FDBA74",
+    lightBg: "#FFFFFF",
+    lightSurface: "linear-gradient(180deg, rgba(255,237,213,0.92) 0%, #FFFFFF 54%)",
+    lightBorder: "#FDBA74",
+    lightBadgeBg: "#FFEDD5",
+    lightBadgeText: "#9A3412"
+  },
+  green: {
+    key: "green",
+    label: "Green",
+    swatch: "#22C55E",
+    accent: "#22C55E",
+    bg: "#122019",
+    surface: "linear-gradient(180deg, rgba(34,197,94,0.19) 0%, #122019 48%)",
+    border: "rgba(74,222,128,0.38)",
+    badgeBg: "rgba(34,197,94,0.16)",
+    badgeText: "#86EFAC",
+    lightBg: "#FFFFFF",
+    lightSurface: "linear-gradient(180deg, rgba(220,252,231,0.90) 0%, #FFFFFF 54%)",
+    lightBorder: "#86EFAC",
+    lightBadgeBg: "#DCFCE7",
+    lightBadgeText: "#166534"
+  },
+  blue: {
+    key: "blue",
+    label: "Blue",
+    swatch: "#3B82F6",
+    accent: "#3B82F6",
+    bg: "#131D2D",
+    surface: "linear-gradient(180deg, rgba(59,130,246,0.20) 0%, #131D2D 48%)",
+    border: "rgba(96,165,250,0.38)",
+    badgeBg: "rgba(59,130,246,0.16)",
+    badgeText: "#93C5FD",
+    lightBg: "#FFFFFF",
+    lightSurface: "linear-gradient(180deg, rgba(219,234,254,0.92) 0%, #FFFFFF 54%)",
+    lightBorder: "#93C5FD",
+    lightBadgeBg: "#DBEAFE",
+    lightBadgeText: "#1E40AF"
+  },
+  violet: {
+    key: "violet",
+    label: "Violet",
+    swatch: "#8B5CF6",
+    accent: "#8B5CF6",
+    bg: "#1C172D",
+    surface: "linear-gradient(180deg, rgba(139,92,246,0.22) 0%, #1C172D 48%)",
+    border: "rgba(167,139,250,0.40)",
+    badgeBg: "rgba(139,92,246,0.18)",
+    badgeText: "#DDD6FE",
+    lightBg: "#FFFFFF",
+    lightSurface: "linear-gradient(180deg, rgba(237,233,254,0.92) 0%, #FFFFFF 54%)",
+    lightBorder: "#C4B5FD",
+    lightBadgeBg: "#EDE9FE",
+    lightBadgeText: "#5B21B6"
+  }
+};
+
 function getColorObj(key) {
-  return NOTE_COLORS.find((c) => c.key === key) || NOTE_COLORS[0];
+  const cleanKey = String(key || "white").toLowerCase();
+  return RAINBOW_CARD_COLORS[cleanKey] || NOTE_COLORS.find((c) => c.key === cleanKey) || NOTE_COLORS[0];
 }
 
 function getCategoryDotColor(catName, index) {
@@ -884,6 +1003,97 @@ function clearNoteMeta(noteId) {
   }
 }
 
+function getNormalizedBackgroundKey(raw) {
+  const themes = window.SheetKeepThemes;
+  if (themes && typeof themes.normalizeBackgroundKey === "function") {
+    return themes.normalizeBackgroundKey(raw);
+  }
+  const s = String(raw || "none").trim();
+  return !s || s.toUpperCase() === "N/A" ? "none" : s;
+}
+
+function getNoteBackgroundKey(note, meta) {
+  const noteHasBg = note && note.Background !== undefined && note.Background !== null;
+  if (noteHasBg) {
+    const serverNorm = getNormalizedBackgroundKey(note.Background);
+    if (serverNorm !== "none" || String(note.Background).toLowerCase() === "none" || String(note.Background).toUpperCase() === "N/A") {
+      return serverNorm;
+    }
+  }
+  if (meta && meta.background !== undefined) {
+    return getNormalizedBackgroundKey(meta.background);
+  }
+  return "none";
+}
+
+function syncBackgroundToServerRequest(noteId, bgKey) {
+  if (!session || !session.userId || !session.sessionToken || !noteId || navigator.onLine === false) return;
+  const normBg = getNormalizedBackgroundKey(bgKey);
+  resolveServerNoteId(noteId).then((resolvedId) => {
+    if (!resolvedId || resolvedId.startsWith("TEMP_")) return;
+    apiPost({
+      action: "edit",
+      userId: session.userId,
+      sessionToken: session.sessionToken,
+      noteId: resolvedId,
+      background: normBg
+    }).then((res) => {
+      if (res && res.success && res.data && res.data.Background !== undefined) {
+        const confirmed = getNormalizedBackgroundKey(res.data.Background);
+        setNoteMeta(resolvedId, { background: confirmed });
+        notes = notes.map((n) =>
+          n.Note_ID === resolvedId ? Object.assign({}, n, { Background: confirmed }) : n
+        );
+        saveCache();
+      }
+    }).catch(() => {});
+  }).catch(() => {});
+}
+
+function syncNoteBackgroundToCacheAndServer(bgKey, options) {
+  const opts = options && typeof options === "object" ? options : {};
+  const normBg = getNormalizedBackgroundKey(bgKey);
+  const noteId = (document.getElementById("edit-id") && document.getElementById("edit-id").value) || "";
+  if (!noteId) return normBg;
+
+  const istNow = formatIST(new Date());
+  mutationEpoch++;
+  setNoteMeta(noteId, { background: normBg });
+
+  const exists = notes.some((n) => n && n.Note_ID === noteId);
+  if (exists) {
+    notes = notes.map((n) =>
+      n && n.Note_ID === noteId
+        ? Object.assign({}, n, {
+            Background: normBg,
+            Updated_At: istNow,
+            _localEdited: n.Note_ID.startsWith("TEMP_") ? true : n._localEdited
+          })
+        : n
+    );
+    saveCache();
+    renderWorkspace();
+  }
+
+  editInitialSnapshot = getEditNoteSnapshotKey();
+
+  if (!editModalIsCollab && exists) {
+    if (bgServerSyncTimer) {
+      window.clearTimeout(bgServerSyncTimer);
+      bgServerSyncTimer = null;
+    }
+    if (opts.debounceServer) {
+      bgServerSyncTimer = window.setTimeout(() => {
+        bgServerSyncTimer = null;
+        syncBackgroundToServerRequest(noteId, normBg);
+      }, 320);
+    } else {
+      syncBackgroundToServerRequest(noteId, normBg);
+    }
+  }
+  return normBg;
+}
+
 function applyEditSurface() {
   const modal = document.getElementById("edit-modal");
   const bgArt = document.getElementById("edit-bg-art");
@@ -895,16 +1105,29 @@ function applyEditSurface() {
   const light = isLightMode();
 
   if (bgTheme && bgTheme.key !== "none" && bgTheme.url) {
+    const isLightSurface = bgTheme.isLightSurface !== false;
     modal.style.setProperty("--keep-page-bg", bgTheme.pageBg);
-    modal.style.setProperty("--keep-text", bgTheme.textColor);
-    modal.style.setProperty("--keep-muted", "rgba(27, 32, 38, 0.52)");
-    modal.style.setProperty("--keep-pill-bg", "rgba(255, 255, 255, 0.44)");
+    modal.style.setProperty("--keep-text", bgTheme.textColor || (isLightSurface ? "#1B2026" : "#F8FAFC"));
+    modal.style.setProperty(
+      "--keep-muted",
+      bgTheme.mutedColor || (isLightSurface ? "rgba(27, 32, 38, 0.54)" : "rgba(248, 250, 252, 0.72)")
+    );
+    modal.style.setProperty(
+      "--keep-pill-bg",
+      bgTheme.pillBg || (isLightSurface ? "rgba(255, 255, 255, 0.44)" : "rgba(15, 23, 42, 0.36)")
+    );
     modal.style.setProperty("--keep-bar-bg", bgTheme.barBg);
     modal.style.setProperty("--keep-sheet-bg", bgTheme.sheetBg);
-    modal.style.setProperty("--keep-hover", "rgba(27, 32, 38, 0.08)");
-    modal.style.setProperty("--keep-border", "rgba(27, 32, 38, 0.12)");
-    modal.style.setProperty("--keep-accent-ring", "#2d4c84");
-    modal.dataset.themeSurface = "scenic";
+    modal.style.setProperty(
+      "--keep-hover",
+      bgTheme.hoverBg || (isLightSurface ? "rgba(27, 32, 38, 0.08)" : "rgba(255, 255, 255, 0.14)")
+    );
+    modal.style.setProperty(
+      "--keep-border",
+      bgTheme.borderColor || (isLightSurface ? "rgba(27, 32, 38, 0.12)" : "rgba(255, 255, 255, 0.18)")
+    );
+    modal.style.setProperty("--keep-accent-ring", isLightSurface ? "#2d4c84" : "#818cf8");
+    modal.dataset.themeSurface = isLightSurface ? "scenic" : "dark";
     if (bgArt) {
       bgArt.style.backgroundImage = 'url("' + bgTheme.url + '")';
       bgArt.style.opacity = "1";
@@ -2274,6 +2497,11 @@ function syncCreateNoteToServer(tempId, notePayload) {
       const subId = cleanRemAt
         ? await waitForOneSignalSubscriptionId(2500)
         : getOneSignalSubscriptionId();
+      const payloadBg = getNormalizedBackgroundKey(
+        notePayload.background !== undefined
+          ? notePayload.background
+          : getNoteMeta(tempId).background
+      );
       const res = await apiPost({
         action: "add",
         userId: session.userId,
@@ -2282,6 +2510,7 @@ function syncCreateNoteToServer(tempId, notePayload) {
         category: notePayload.category,
         content: notePayload.content,
         color: notePayload.color,
+        background: payloadBg,
         pinned: String(Boolean(notePayload.pinned)),
         reminderAt: cleanRemAt,
         subscriptionId: subId,
@@ -2308,8 +2537,20 @@ function syncCreateNoteToServer(tempId, notePayload) {
           );
         }
 
-        // Migrate pin/reminder overrides & active edit modal ID if open
+        // Migrate pin/reminder/meta overrides & active edit modal ID if open
         if (session) {
+          const tempMeta = getNoteMeta(tempId);
+          const mergedBg = getNormalizedBackgroundKey(
+            (followUpEdit && followUpEdit.Background) ||
+              (res.data.Background !== undefined ? res.data.Background : tempMeta.background)
+          );
+          if (tempMeta && (tempMeta.background !== "none" || (tempMeta.attachments && tempMeta.attachments.length > 0) || mergedBg !== "none")) {
+            setNoteMeta(realId, {
+              background: mergedBg,
+              attachments: Array.isArray(tempMeta.attachments) ? tempMeta.attachments.slice() : []
+            });
+            clearNoteMeta(tempId);
+          }
           const pinMap = loadPinOverrides(session.userId);
           if (Object.prototype.hasOwnProperty.call(pinMap, tempId)) {
             pinMap[realId] = pinMap[tempId];
@@ -2357,6 +2598,7 @@ function syncCreateNoteToServer(tempId, notePayload) {
             category: followUpEdit.Category,
             content: followUpEdit.Content,
             color: followUpEdit.Color,
+            background: getNormalizedBackgroundKey(followUpEdit.Background || getNoteMeta(realId).background),
             pinned: String(Boolean(followUpEdit.Pinned)),
             reminderAt: followRemAt,
             subscriptionId: followSubId
@@ -2412,13 +2654,16 @@ async function flushPendingLocalNotes() {
     (n) => n && typeof n.Note_ID === "string" && n.Note_ID.startsWith("TEMP_") && n.Status === "Active" && !pendingAdds.has(n.Note_ID)
   );
   for (const item of unsynced) {
+    const itemMeta = getNoteMeta(item.Note_ID);
     await syncCreateNoteToServer(item.Note_ID, {
       title: item.Title,
       category: item.Category || "General",
       content: item.Content || "",
       color: item.Color || "white",
+      background: getNoteBackgroundKey(item, itemMeta),
       pinned: isNotePinned(item),
-      reminderAt: getNoteReminderAt(item)
+      reminderAt: getNoteReminderAt(item),
+      attachments: Array.isArray(item.Attachments) ? item.Attachments : (itemMeta.attachments || [])
     });
   }
 }
@@ -2470,7 +2715,20 @@ async function syncFromSheets(silent, notifyOnSuccess) {
       if (mutationEpoch !== startEpoch || pendingAdds.size > 0) {
         return;
       }
-      const mergedServer = mergeWithReminderOverrides(mergeWithPinOverrides(res.data));
+      const mergedServer = mergeWithReminderOverrides(mergeWithPinOverrides(res.data)).map((srvNote) => {
+        if (!srvNote || !srvNote.Note_ID) return srvNote;
+        const localMeta = getNoteMeta(srvNote.Note_ID);
+        if (srvNote.Background !== undefined && srvNote.Background !== null) {
+          const normBg = getNormalizedBackgroundKey(srvNote.Background);
+          if (localMeta.background !== normBg) {
+            setNoteMeta(srvNote.Note_ID, { background: normBg });
+          }
+          return Object.assign({}, srvNote, { Background: normBg });
+        }
+        return Object.assign({}, srvNote, {
+          Background: getNormalizedBackgroundKey(localMeta && localMeta.background)
+        });
+      });
       const nextNotes =
         window.SheetKeepUtils && typeof window.SheetKeepUtils.mergeNotesWithUnsynced === "function"
           ? window.SheetKeepUtils.mergeNotesWithUnsynced(mergedServer, notes)
@@ -3197,6 +3455,11 @@ function renderWorkspace() {
         shareRecord && (shareRecord.publicEnabled || (Array.isArray(shareRecord.collaborators) && shareRecord.collaborators.length > 0))
       );
       const cardMeta = getNoteMeta(note.Note_ID);
+      const cardBgKey = getNoteBackgroundKey(note, cardMeta);
+      const cardBgTheme =
+        cardBgKey !== "none" && window.SheetKeepThemes
+          ? window.SheetKeepThemes.getBackgroundTheme(cardBgKey)
+          : null;
       const cardAllAtts = getMergedCardAttachments(note, cardMeta);
       const cardImgAtts = cardAllAtts.filter((a) => {
         if (!a) return false;
@@ -3224,6 +3487,7 @@ function renderWorkspace() {
         note.Category || "",
         note.Content || "",
         note.Color || "",
+        cardBgKey,
         note.Status || "",
         note.Updated_At || "",
         note.Trashed_At || "",
@@ -3251,17 +3515,31 @@ function renderWorkspace() {
       card.dataset.pinned = pinned ? "true" : "false";
       card.dataset.reminder = hasReminder ? "true" : "false";
       card.dataset.reminderDue = isCardReminderDue ? "true" : "false";
-      card.style.backgroundColor = col.bg;
-      card.style.backgroundImage = col.surface;
-      card.style.backgroundRepeat = "no-repeat";
-      card.style.borderColor =
-        isCardReminderDue
-          ? "rgba(251,113,133,0.65)"
-          : hasReminder && note.Color === "white"
-            ? "rgba(99,102,241,0.5)"
-            : pinned && note.Color === "white"
-              ? "rgba(245,158,11,0.45)"
-              : col.border;
+      if (cardBgTheme && cardBgTheme.key !== "none" && cardBgTheme.url) {
+        const isLightCardBg = cardBgTheme.isLightSurface !== false;
+        card.dataset.cardBgSurface = isLightCardBg ? "light" : "dark";
+        card.style.backgroundColor = cardBgTheme.pageBg || col.bg;
+        card.style.backgroundImage = 'url("' + cardBgTheme.url + '")';
+        card.style.backgroundSize = "cover";
+        card.style.backgroundPosition = "center bottom";
+        card.style.backgroundRepeat = "no-repeat";
+        card.style.borderColor =
+          isCardReminderDue
+            ? "rgba(251,113,133,0.7)"
+            : (cardBgTheme.borderColor || (isLightCardBg ? "rgba(15,23,42,0.16)" : "rgba(255,255,255,0.22)"));
+      } else {
+        card.style.backgroundColor = col.bg;
+        card.style.backgroundImage = col.surface;
+        card.style.backgroundRepeat = "no-repeat";
+        card.style.borderColor =
+          isCardReminderDue
+            ? "rgba(251,113,133,0.65)"
+            : hasReminder && note.Color === "white"
+              ? "rgba(99,102,241,0.5)"
+              : pinned && note.Color === "white"
+                ? "rgba(245,158,11,0.45)"
+                : col.border;
+      }
       card.className = "note-card rounded-2xl border flex flex-col justify-between " +
         (isCardReminderDue
           ? "note-card-reminder-due "
@@ -3391,7 +3669,7 @@ function renderWorkspace() {
 
       if (!isTrash) {
         const foot = document.createElement("div");
-        foot.className = "shrink-0 pt-2.5 border-t border-white/[0.07] flex flex-col gap-2";
+        foot.className = "note-card-foot shrink-0 pt-2.5 border-t border-white/[0.07] flex flex-col gap-2";
 
         const reminderAt = getNoteReminderAt(note);
         if (reminderAt) {
@@ -4416,7 +4694,15 @@ function openEditModal(note, options) {
 
   editColor = note.Color || "white";
   const meta = getNoteMeta(note.Note_ID);
-  editBackground = note.Background || meta.background || "none";
+  editBackground = getNoteBackgroundKey(note, meta);
+  const parsedEditGrad =
+    window.SheetKeepThemes && typeof window.SheetKeepThemes.parseCustomGradientKey === "function"
+      ? window.SheetKeepThemes.parseCustomGradientKey(editBackground)
+      : null;
+  if (parsedEditGrad) {
+    lastCustomGradientKey = parsedEditGrad.key;
+  }
+  customGradientPanelOpen = Boolean(parsedEditGrad);
   editFontSize = normalizeEditFontSize(meta && meta.fontSize);
   applyEditFontSize(editFontSize, { skipHistory: true });
   editAttachments = Array.isArray(note.Attachments)
@@ -5935,25 +6221,114 @@ function hideFormatStrip() {
   if (btn) btn.setAttribute("aria-pressed", "false");
 }
 
+function renderCustomGradientControls(themes) {
+  const panel = document.getElementById("keep-custom-gradient-panel");
+  if (!panel || !themes) return;
+  const presetsWrap = document.getElementById("keep-custom-gradient-presets");
+  const color1Input = document.getElementById("keep-grad-color1");
+  const color2Input = document.getElementById("keep-grad-color2");
+  const angleBtn = document.getElementById("keep-grad-angle-btn");
+  const readout = document.getElementById("keep-grad-readout");
+
+  const parsedCurrent =
+    typeof themes.parseCustomGradientKey === "function"
+      ? themes.parseCustomGradientKey(editBackground)
+      : null;
+  const isCustomActive = Boolean(parsedCurrent);
+  panel.classList.toggle("hidden", !(customGradientPanelOpen && isCustomActive));
+  if (!(customGradientPanelOpen && isCustomActive)) return;
+
+  const activeGrad = parsedCurrent || themes.parseCustomGradientKey(lastCustomGradientKey) || {
+    key: "grad:#6366f1:#ec4899:135",
+    color1: "#6366f1",
+    color2: "#ec4899",
+    angle: 135
+  };
+
+  if (color1Input && color1Input.value.toLowerCase() !== activeGrad.color1) {
+    color1Input.value = activeGrad.color1;
+  }
+  if (color2Input && color2Input.value.toLowerCase() !== activeGrad.color2) {
+    color2Input.value = activeGrad.color2;
+  }
+  if (angleBtn) {
+    angleBtn.textContent = activeGrad.angle + "°";
+  }
+  if (readout) {
+    readout.textContent =
+      activeGrad.color1.toUpperCase() + " → " + activeGrad.color2.toUpperCase() + " · " + activeGrad.angle + "°";
+  }
+
+  if (presetsWrap && Array.isArray(themes.CUSTOM_GRADIENTS)) {
+    presetsWrap.textContent = "";
+    themes.CUSTOM_GRADIENTS.forEach((preset) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const match =
+        activeGrad.color1 === preset.color1 &&
+        activeGrad.color2 === preset.color2;
+      btn.className = "keep-grad-preset-btn " + (match ? "is-active" : "");
+      btn.title = preset.label;
+      btn.setAttribute("aria-label", "Gradient " + preset.label);
+      btn.setAttribute("aria-pressed", String(match));
+      btn.style.backgroundImage =
+        "linear-gradient(" + (preset.angle || 135) + "deg, " + preset.color1 + ", " + preset.color2 + ")";
+      btn.addEventListener("click", () => {
+        const nextKey = "grad:" + preset.color1 + ":" + preset.color2 + ":" + (activeGrad.angle || 135);
+        lastCustomGradientKey = nextKey;
+        editBackground = nextKey;
+        customGradientPanelOpen = true;
+        applyEditSurface();
+        syncNoteBackgroundToCacheAndServer(editBackground);
+        renderKeepPaletteControls();
+      });
+      presetsWrap.appendChild(btn);
+    });
+  }
+}
+
 function renderKeepPaletteControls() {
   const themes = window.SheetKeepThemes;
   if (!themes) return;
   const colorRow = document.getElementById("keep-color-row");
   const bgRow = document.getElementById("keep-bg-row");
-  const light = isLightMode() || editBackground !== "none";
+  const activeBgLabel = document.getElementById("keep-bg-active-label");
+  const parsedCustom =
+    typeof themes.parseCustomGradientKey === "function"
+      ? themes.parseCustomGradientKey(editBackground)
+      : null;
+  const activeBgTheme = themes.getBackgroundTheme(editBackground);
+  const light =
+    editBackground !== "none"
+      ? (activeBgTheme && activeBgTheme.isLightSurface !== false)
+      : isLightMode();
+
+  if (activeBgLabel) {
+    activeBgLabel.textContent = parsedCustom
+      ? "Custom Gradient"
+      : activeBgTheme && activeBgTheme.key !== "none"
+        ? activeBgTheme.label
+        : "Default";
+  }
 
   if (colorRow) {
     colorRow.textContent = "";
+    const resolvedSheetColor =
+      typeof themes.getSheetColor === "function" ? themes.getSheetColor(editColor) : null;
+    const activeColorKey = (resolvedSheetColor && resolvedSheetColor.key) || editColor;
     themes.SHEET_COLORS.forEach((c) => {
       const btn = document.createElement("button");
       btn.type = "button";
-      const active = editColor === c.key;
-      btn.className = "keep-swatch-btn " + (active ? "is-active" : "");
+      const active = activeColorKey === c.key;
+      btn.className = "keep-swatch-btn shrink-0 " + (active ? "is-active" : "");
+      btn.dataset.colorKey = c.key;
       btn.title = c.label;
       btn.setAttribute("aria-label", "Color " + c.label);
       btn.setAttribute("aria-pressed", String(active));
       btn.style.backgroundColor = light ? c.swatchLight : c.swatchDark;
-      btn.style.border = light ? "1.5px solid rgba(15,23,42,0.18)" : "1.5px solid rgba(255,255,255,0.22)";
+      btn.style.border = c.isNone
+        ? (light ? "1.5px solid rgba(15,23,42,0.20)" : "1.5px solid rgba(255,255,255,0.24)")
+        : "1.5px solid rgba(255,255,255,0.26)";
       if (c.isNone) {
         btn.innerHTML =
           '<svg class="h-5 w-5" style="color:' + (light ? "#1f2937" : "#e2e8f0") + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/><line x1="4" y1="4" x2="20" y2="20"/></svg>';
@@ -5978,33 +6353,66 @@ function renderKeepPaletteControls() {
     themes.BACKGROUNDS.forEach((b) => {
       const btn = document.createElement("button");
       btn.type = "button";
-      const active = editBackground === b.key;
+      const active = b.isCustomPreset ? Boolean(parsedCustom) : editBackground === b.key;
       btn.className = "keep-bg-btn " + (active ? "is-active" : "");
+      btn.dataset.bgKey = b.key;
       btn.title = b.label;
       btn.setAttribute("aria-label", "Background " + b.label);
       btn.setAttribute("aria-pressed", String(active));
       btn.style.border = light ? "1.5px solid rgba(15,23,42,0.16)" : "1.5px solid rgba(255,255,255,0.22)";
+
+      const thumb = document.createElement("span");
+      thumb.className = "keep-bg-thumb";
       if (b.isNone) {
-        btn.style.backgroundColor = light ? "#ffffff" : "#1f2937";
-        btn.innerHTML =
-          '<svg class="h-6 w-6 opacity-70" style="color:' + (light ? "#334155" : "#e2e8f0") + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><line x1="4" y1="20" x2="20" y2="4"/></svg>';
+        thumb.style.backgroundColor = light ? "#ffffff" : "#1f2937";
+        thumb.innerHTML =
+          '<svg class="h-6 w-6 opacity-70 relative z-[1]" style="color:' + (light ? "#334155" : "#e2e8f0") + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><line x1="4" y1="20" x2="20" y2="4"/></svg>';
+      } else if (b.isCustomPreset && parsedCustom) {
+        thumb.style.backgroundImage =
+          "linear-gradient(" + parsedCustom.angle + "deg, " + parsedCustom.color1 + ", " + parsedCustom.color2 + ")";
+        thumb.innerHTML =
+          '<svg class="h-5 w-5 relative z-[1] drop-shadow" style="color:#ffffff" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>';
       } else {
-        btn.style.backgroundImage = 'url("' + b.thumbUrl + '")';
+        thumb.style.backgroundImage = 'url("' + b.thumbUrl + '")';
       }
+      btn.appendChild(thumb);
+
       if (active) {
         const badge = document.createElement("span");
         badge.className = "keep-check-badge";
         badge.innerHTML = '<svg class="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m20 6-11 11-5-5"/></svg>';
         btn.appendChild(badge);
       }
+
       btn.addEventListener("click", () => {
-        editBackground = b.key;
-        applyEditSurface();
+        if (b.isCustomPreset) {
+          if (parsedCustom) {
+            customGradientPanelOpen = !customGradientPanelOpen;
+          } else {
+            editBackground = lastCustomGradientKey || "grad:#6366f1:#ec4899:135";
+            customGradientPanelOpen = true;
+            applyEditSurface();
+            syncNoteBackgroundToCacheAndServer(editBackground);
+          }
+        } else {
+          customGradientPanelOpen = false;
+          editBackground = b.key;
+          applyEditSurface();
+          syncNoteBackgroundToCacheAndServer(editBackground);
+        }
         renderKeepPaletteControls();
+        window.requestAnimationFrame(() => {
+          const updatedBtn = bgRow.querySelector('[data-bg-key="' + b.key + '"]');
+          if (updatedBtn && typeof updatedBtn.scrollIntoView === "function") {
+            updatedBtn.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+          }
+        });
       });
       bgRow.appendChild(btn);
     });
   }
+
+  renderCustomGradientControls(themes);
 }
 
 // Checkboxes mode
@@ -6788,6 +7196,7 @@ function duplicateCurrentEditNote() {
   const content = (document.getElementById("edit-content").value || "").trim();
   const istNow = formatIST(new Date());
   const copyId = "TEMP_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
+  const normCopyBg = getNormalizedBackgroundKey(editBackground);
   const copyNote = {
     Note_ID: copyId,
     User_ID: session.userId,
@@ -6797,6 +7206,7 @@ function duplicateCurrentEditNote() {
     Category: category,
     Content: content,
     Color: editColor,
+    Background: normCopyBg,
     Status: "Active",
     Trashed_At: "N/A",
     Sort_Order: 0,
@@ -6807,7 +7217,7 @@ function duplicateCurrentEditNote() {
     if (n.Status === "Active") n.Sort_Order = Number(n.Sort_Order || 0) + 1;
   });
   notes.unshift(copyNote);
-  setNoteMeta(copyId, { background: editBackground, attachments: editAttachments.slice() });
+  setNoteMeta(copyId, { background: normCopyBg, attachments: editAttachments.slice() });
   saveCache();
   renderWorkspace();
   notify("success", "Note Copied", 'Created "' + copyNote.Title + '".');
@@ -6817,6 +7227,7 @@ function duplicateCurrentEditNote() {
       category,
       content,
       color: editColor,
+      background: normCopyBg,
       pinned: false,
       reminderAt: "",
       attachments: editAttachments.slice()
@@ -6837,6 +7248,61 @@ function duplicateCurrentEditNote() {
   if (fmtBtn) fmtBtn.addEventListener("click", toggleFormatStrip);
   if (moreBtn) moreBtn.addEventListener("click", () => openEditSheet("more"));
   if (scrim) scrim.addEventListener("click", closeAllEditSheets);
+
+  const gradColor1 = document.getElementById("keep-grad-color1");
+  const gradColor2 = document.getElementById("keep-grad-color2");
+  const gradSwapBtn = document.getElementById("keep-grad-swap-btn");
+  const gradAngleBtn = document.getElementById("keep-grad-angle-btn");
+  const applyGradPickerUpdate = (c1, c2, angle, debounceServer) => {
+    const cleanAngle = [0, 45, 90, 135, 180, 225, 270, 315].includes(Number(angle)) ? Number(angle) : 135;
+    const nextKey = "grad:" + String(c1 || "#6366f1").toLowerCase() + ":" + String(c2 || "#ec4899").toLowerCase() + ":" + cleanAngle;
+    lastCustomGradientKey = nextKey;
+    editBackground = nextKey;
+    customGradientPanelOpen = true;
+    applyEditSurface();
+    syncNoteBackgroundToCacheAndServer(editBackground, { debounceServer: Boolean(debounceServer) });
+    renderKeepPaletteControls();
+  };
+  if (gradColor1) {
+    gradColor1.addEventListener("input", () => {
+      const themes = window.SheetKeepThemes;
+      const cur = themes && themes.parseCustomGradientKey ? themes.parseCustomGradientKey(editBackground) : null;
+      applyGradPickerUpdate(gradColor1.value, (gradColor2 && gradColor2.value) || (cur && cur.color2) || "#ec4899", cur ? cur.angle : 135, true);
+    });
+    gradColor1.addEventListener("change", () => {
+      const themes = window.SheetKeepThemes;
+      const cur = themes && themes.parseCustomGradientKey ? themes.parseCustomGradientKey(editBackground) : null;
+      applyGradPickerUpdate(gradColor1.value, (gradColor2 && gradColor2.value) || (cur && cur.color2) || "#ec4899", cur ? cur.angle : 135, false);
+    });
+  }
+  if (gradColor2) {
+    gradColor2.addEventListener("input", () => {
+      const themes = window.SheetKeepThemes;
+      const cur = themes && themes.parseCustomGradientKey ? themes.parseCustomGradientKey(editBackground) : null;
+      applyGradPickerUpdate((gradColor1 && gradColor1.value) || (cur && cur.color1) || "#6366f1", gradColor2.value, cur ? cur.angle : 135, true);
+    });
+    gradColor2.addEventListener("change", () => {
+      const themes = window.SheetKeepThemes;
+      const cur = themes && themes.parseCustomGradientKey ? themes.parseCustomGradientKey(editBackground) : null;
+      applyGradPickerUpdate((gradColor1 && gradColor1.value) || (cur && cur.color1) || "#6366f1", gradColor2.value, cur ? cur.angle : 135, false);
+    });
+  }
+  if (gradSwapBtn) {
+    gradSwapBtn.addEventListener("click", () => {
+      const themes = window.SheetKeepThemes;
+      const cur = (themes && themes.parseCustomGradientKey && themes.parseCustomGradientKey(editBackground)) || { color1: "#6366f1", color2: "#ec4899", angle: 135 };
+      applyGradPickerUpdate(cur.color2, cur.color1, cur.angle, false);
+    });
+  }
+  if (gradAngleBtn) {
+    gradAngleBtn.addEventListener("click", () => {
+      const themes = window.SheetKeepThemes;
+      const cur = (themes && themes.parseCustomGradientKey && themes.parseCustomGradientKey(editBackground)) || { color1: "#6366f1", color2: "#ec4899", angle: 135 };
+      const angles = [135, 180, 225, 270, 315, 0, 45, 90];
+      const nextAngle = angles[(angles.indexOf(cur.angle) + 1) % angles.length];
+      applyGradPickerUpdate(cur.color1, cur.color2, nextAngle, false);
+    });
+  }
 
   const fmtCheckBtn = document.getElementById("edit-fmt-check-btn");
   if (fmtCheckBtn) {
@@ -9141,6 +9607,7 @@ async function persistCurrentEditNote(options) {
         category: editSnapshot.Category,
         content: editSnapshot.Content,
         color: editSnapshot.Color,
+        background: getNormalizedBackgroundKey(editSnapshot.Background),
         pinned: nextPinned,
         reminderAt: nextReminderAt,
         attachments: editAttachments.slice()
@@ -9200,6 +9667,7 @@ async function syncServerEditNote(noteId, editSnapshot, nextPinned, nextReminder
       category: editSnapshot.Category,
       content: editSnapshot.Content,
       color: editSnapshot.Color,
+      background: getNormalizedBackgroundKey(editSnapshot.Background),
       pinned: String(nextPinned),
       reminderAt: nextReminderAt,
       subscriptionId: subId,
@@ -9212,7 +9680,13 @@ async function syncServerEditNote(noteId, editSnapshot, nextPinned, nextReminder
       if (Object.prototype.hasOwnProperty.call(res.data, "Reminder_At")) {
         clearReminderOverride(noteId);
       }
+      const mergedServerBg =
+        Object.prototype.hasOwnProperty.call(res.data, "Background")
+          ? getNormalizedBackgroundKey(res.data.Background)
+          : getNormalizedBackgroundKey(editSnapshot.Background);
+      setNoteMeta(noteId, { background: mergedServerBg });
       const updated = Object.assign({}, res.data, {
+        Background: mergedServerBg,
         Pinned: typeof res.data.Pinned === "boolean" ? res.data.Pinned : nextPinned,
         Reminder_At: Object.prototype.hasOwnProperty.call(res.data, "Reminder_At")
           ? getNoteReminderAt(res.data)
@@ -9736,25 +10210,24 @@ function attachOneSignalListeners(OneSignal) {
   syncNotificationButtonsUI();
 })();
 
-// Horizontal scrolling on #category-filters via mouse wheel up/down or mouse drag
-(function initCategoryFiltersHorizontalScroll() {
-  const catFiltersEl = document.getElementById("category-filters");
-  if (!catFiltersEl) return;
+// Horizontal scrolling via mouse wheel up/down or mouse drag
+function enableHorizontalWheelAndDragScroll(el) {
+  if (!el) return;
 
-  catFiltersEl.addEventListener(
+  el.addEventListener(
     "wheel",
     (e) => {
-      if (catFiltersEl.scrollWidth <= catFiltersEl.clientWidth) return;
+      if (el.scrollWidth <= el.clientWidth) return;
       const delta =
         window.SheetKeepUtils &&
         typeof window.SheetKeepUtils.computeHorizontalWheelDelta === "function"
-          ? window.SheetKeepUtils.computeHorizontalWheelDelta(e, catFiltersEl.clientWidth)
+          ? window.SheetKeepUtils.computeHorizontalWheelDelta(e, el.clientWidth)
           : e.deltaY && Math.abs(e.deltaY) >= Math.abs(e.deltaX || 0)
-            ? e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? Math.max(100, catFiltersEl.clientWidth) : 1)
+            ? e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? Math.max(100, el.clientWidth) : 1)
             : 0;
       if (delta !== 0) {
         e.preventDefault();
-        catFiltersEl.scrollLeft += delta;
+        el.scrollLeft += delta;
       }
     },
     { passive: false }
@@ -9765,13 +10238,13 @@ function attachOneSignalListeners(OneSignal) {
   let startX = 0;
   let startScrollLeft = 0;
 
-  catFiltersEl.addEventListener("pointerdown", (e) => {
+  el.addEventListener("pointerdown", (e) => {
     if (e.pointerType !== "mouse" || e.button !== 0) return;
-    if (catFiltersEl.scrollWidth <= catFiltersEl.clientWidth) return;
+    if (el.scrollWidth <= el.clientWidth) return;
     isDragging = true;
     dragMoved = false;
     startX = e.clientX;
-    startScrollLeft = catFiltersEl.scrollLeft;
+    startScrollLeft = el.scrollLeft;
   });
 
   window.addEventListener("pointermove", (e) => {
@@ -9779,15 +10252,15 @@ function attachOneSignalListeners(OneSignal) {
     const dx = e.clientX - startX;
     if (Math.abs(dx) > 5) {
       dragMoved = true;
-      catFiltersEl.classList.add("cursor-grabbing");
-      catFiltersEl.scrollLeft = startScrollLeft - dx;
+      el.classList.add("cursor-grabbing");
+      el.scrollLeft = startScrollLeft - dx;
     }
   });
 
   window.addEventListener("pointerup", () => {
     if (!isDragging) return;
     isDragging = false;
-    catFiltersEl.classList.remove("cursor-grabbing");
+    el.classList.remove("cursor-grabbing");
     if (dragMoved) {
       setTimeout(() => {
         dragMoved = false;
@@ -9795,7 +10268,7 @@ function attachOneSignalListeners(OneSignal) {
     }
   });
 
-  catFiltersEl.addEventListener(
+  el.addEventListener(
     "click",
     (e) => {
       if (dragMoved) {
@@ -9806,7 +10279,11 @@ function attachOneSignalListeners(OneSignal) {
     },
     true
   );
-})();
+}
+
+["category-filters", "keep-color-row", "keep-bg-row", "sel-bg-row", "keep-custom-gradient-presets"].forEach((id) => {
+  enableHorizontalWheelAndDragScroll(document.getElementById(id));
+});
 
 // Init
 const pickComposerColor = (k) => {
@@ -10199,22 +10676,34 @@ function renderSelectionColorControls() {
 
   if (bgRow) {
     bgRow.textContent = "";
+    const parsedSharedGrad =
+      typeof themes.parseCustomGradientKey === "function"
+        ? themes.parseCustomGradientKey(sharedBg)
+        : null;
     themes.BACKGROUNDS.forEach((b) => {
       const btn = document.createElement("button");
       btn.type = "button";
-      const active = sharedBg === b.key;
+      const active = b.isCustomPreset ? Boolean(parsedSharedGrad) : sharedBg === b.key;
       btn.className = "keep-bg-btn shrink-0 " + (active ? "is-active" : "");
       btn.title = b.label;
       btn.setAttribute("aria-label", "Background " + b.label);
       btn.setAttribute("aria-pressed", String(active));
       btn.style.border = light ? "1.5px solid rgba(15,23,42,0.16)" : "1.5px solid rgba(255,255,255,0.22)";
+
+      const thumb = document.createElement("span");
+      thumb.className = "keep-bg-thumb";
       if (b.isNone) {
-        btn.style.backgroundColor = light ? "#ffffff" : "#1f2937";
-        btn.innerHTML =
-          '<svg class="h-6 w-6 opacity-70" style="color:' + (light ? "#334155" : "#e2e8f0") + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><line x1="4" y1="20" x2="20" y2="4"/></svg>';
+        thumb.style.backgroundColor = light ? "#ffffff" : "#1f2937";
+        thumb.innerHTML =
+          '<svg class="h-6 w-6 opacity-70 relative z-[1]" style="color:' + (light ? "#334155" : "#e2e8f0") + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><line x1="4" y1="20" x2="20" y2="4"/></svg>';
+      } else if (b.isCustomPreset && parsedSharedGrad) {
+        thumb.style.backgroundImage =
+          "linear-gradient(" + parsedSharedGrad.angle + "deg, " + parsedSharedGrad.color1 + ", " + parsedSharedGrad.color2 + ")";
       } else {
-        btn.style.backgroundImage = 'url("' + b.thumbUrl + '")';
+        thumb.style.backgroundImage = 'url("' + b.thumbUrl + '")';
       }
+      btn.appendChild(thumb);
+
       if (active) {
         const badge = document.createElement("span");
         badge.className = "keep-check-badge";
@@ -10222,7 +10711,8 @@ function renderSelectionColorControls() {
         btn.appendChild(badge);
       }
       btn.addEventListener("click", () => {
-        applyBackgroundToSelectedNotes(b.key);
+        const targetBg = b.isCustomPreset ? (lastCustomGradientKey || "grad:#6366f1:#ec4899:135") : b.key;
+        applyBackgroundToSelectedNotes(targetBg);
         renderSelectionColorControls();
       });
       bgRow.appendChild(btn);
@@ -10257,14 +10747,35 @@ async function applyColorToSelectedNotes(colorKey) {
   }
 }
 
-function applyBackgroundToSelectedNotes(bgKey) {
+async function applyBackgroundToSelectedNotes(bgKey) {
+  if (!session) return;
   const selected = getSelectedActiveNotes();
   if (selected.length === 0) return;
+  const normBg = getNormalizedBackgroundKey(bgKey);
+  const ids = new Set(selected.map((n) => n.Note_ID));
+  const istNow = formatIST(new Date());
+  mutationEpoch++;
   selected.forEach((item) => {
-    setNoteMeta(item.Note_ID, { background: bgKey });
+    setNoteMeta(item.Note_ID, { background: normBg });
   });
+  notes = notes.map((n) =>
+    ids.has(n.Note_ID) ? Object.assign({}, n, { Background: normBg, Updated_At: istNow }) : n
+  );
   saveCache();
   renderWorkspace();
+
+  if (navigator.onLine === false) return;
+  for (const item of selected) {
+    const targetId = await resolveServerNoteId(item.Note_ID);
+    if (!targetId || targetId.startsWith("TEMP_")) continue;
+    apiPost({
+      action: "edit",
+      userId: session.userId,
+      sessionToken: session.sessionToken,
+      noteId: targetId,
+      background: normBg
+    }).catch(() => {});
+  }
 }
 
 function openSelectionLabelsModal() {
@@ -10439,6 +10950,8 @@ function copySelectedNotes() {
     const category = String(orig.Category || "").trim() || "General";
     const content = String(orig.Content || "").trim();
     const color = orig.Color || "white";
+    const origMeta = getNoteMeta(orig.Note_ID);
+    const origBg = getNoteBackgroundKey(orig, origMeta);
     const copyNote = {
       Note_ID: copyId,
       User_ID: session.userId,
@@ -10448,19 +10961,17 @@ function copySelectedNotes() {
       Category: category,
       Content: content,
       Color: color,
+      Background: origBg,
       Status: "Active",
       Trashed_At: "N/A",
       Sort_Order: idx,
       Pinned: false,
       Reminder_At: ""
     };
-    const origMeta = getNoteMeta(orig.Note_ID);
-    if (origMeta) {
-      setNoteMeta(copyId, {
-        background: origMeta.background || "none",
-        attachments: Array.isArray(origMeta.attachments) ? origMeta.attachments.slice() : []
-      });
-    }
+    setNoteMeta(copyId, {
+      background: origBg,
+      attachments: Array.isArray(origMeta.attachments) ? origMeta.attachments.slice() : []
+    });
     createdCopies.push(copyNote);
   });
 
@@ -10481,6 +10992,7 @@ function copySelectedNotes() {
         category: copy.Category,
         content: copy.Content,
         color: copy.Color,
+        background: copy.Background || "none",
         pinned: false,
         reminderAt: ""
       });

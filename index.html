@@ -44,9 +44,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/tailwind.css?v=111" />
+  <link rel="stylesheet" href="./css/tailwind.css?v=113" />
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=111" />
+  <link rel="stylesheet" href="./css/style.css?v=113" />
   <!-- OneSignal Web Push Notifications (v16 SDK) -->
   <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
   <script>
@@ -1660,11 +1660,33 @@
         <div class="mx-auto w-full max-w-3xl space-y-5">
           <div class="space-y-3">
             <h3 class="px-5 text-[15px] font-semibold">Color</h3>
-            <div id="keep-color-row" class="flex items-center gap-3 overflow-x-auto px-5 pb-1 no-scrollbar" role="group" aria-label="Note color"></div>
+            <div id="keep-color-row" class="flex items-center gap-3 overflow-x-auto px-5 py-1.5 no-scrollbar" role="group" aria-label="Note color"></div>
           </div>
           <div class="space-y-3">
-            <h3 class="px-5 text-[15px] font-semibold">Background</h3>
-            <div id="keep-bg-row" class="flex items-center gap-3 overflow-x-auto px-5 pb-1 no-scrollbar" role="group" aria-label="Note background"></div>
+            <h3 class="px-5 flex items-center justify-between gap-2 text-[15px] font-semibold">
+              <span>Background</span>
+              <span id="keep-bg-active-label" class="text-[11px] font-medium opacity-65 truncate">Default</span>
+            </h3>
+            <div id="keep-bg-row" class="keep-bg-tray flex items-center gap-3 overflow-x-auto mx-5 px-3.5 py-3 rounded-2xl no-scrollbar" role="group" aria-label="Note background"></div>
+            <div id="keep-custom-gradient-panel" class="hidden keep-custom-grad-panel mx-5 rounded-2xl p-3.5 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[12px] font-semibold tracking-wide opacity-90">Custom Gradient</span>
+                <span id="keep-grad-readout" class="text-[11px] font-mono opacity-65">#6366F1 → #EC4899 · 135°</span>
+              </div>
+              <div id="keep-custom-gradient-presets" class="flex items-center gap-2 overflow-x-auto pb-0.5 no-scrollbar" role="group" aria-label="Gradient presets"></div>
+              <div class="flex flex-wrap items-center gap-2.5 pt-0.5">
+                <label class="keep-grad-picker-pill flex items-center gap-2 rounded-xl px-2.5 py-1.5 text-[11px] font-medium cursor-pointer">
+                  <input id="keep-grad-color1" type="color" value="#6366f1" aria-label="Gradient start color" class="keep-grad-color-input" />
+                  <span>Start</span>
+                </label>
+                <label class="keep-grad-picker-pill flex items-center gap-2 rounded-xl px-2.5 py-1.5 text-[11px] font-medium cursor-pointer">
+                  <input id="keep-grad-color2" type="color" value="#ec4899" aria-label="Gradient end color" class="keep-grad-color-input" />
+                  <span>End</span>
+                </label>
+                <button type="button" id="keep-grad-swap-btn" class="keep-grad-action-btn rounded-xl px-2.5 py-1.5 text-[11px] font-medium transition-colors" title="Swap gradient colors">Swap</button>
+                <button type="button" id="keep-grad-angle-btn" class="keep-grad-action-btn rounded-xl px-2.5 py-1.5 text-[11px] font-medium transition-colors" title="Rotate gradient angle">135°</button>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -2256,12 +2278,12 @@
   <!-- Top-Right Floating Notification Center -->
   <div id="notification-center" aria-label="Notifications" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-[70] flex flex-col items-end gap-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:max-w-[360px] pointer-events-none"></div>
 
-  <script src="./js/auth-session.js?v=111"></script>
-  <script src="./js/pwa.js?v=111"></script>
-  <script src="./js/workspace-utils.js?v=111"></script>
-  <script src="./js/note-backgrounds.js?v=111"></script>
-  <script type="module" src="./js/drive-upload.js?v=111"></script>
-  <script src="./js/script.js?v=111"></script>
+  <script src="./js/auth-session.js?v=113"></script>
+  <script src="./js/pwa.js?v=113"></script>
+  <script src="./js/workspace-utils.js?v=113"></script>
+  <script src="./js/note-backgrounds.js?v=113"></script>
+  <script type="module" src="./js/drive-upload.js?v=113"></script>
+  <script src="./js/script.js?v=113"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {

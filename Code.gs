@@ -36,7 +36,8 @@ var SCHEMA_CONFIG = {
   IMAGE_UPLOAD_FOLDER_ID: "1xcUgdz01v8DIcY06N9hNgMhEEb4jte_H",
   MAX_IMAGE_UPLOAD_BYTES: 4 * 1024 * 1024,
   MAX_MEDIA_UPLOAD_BYTES: 10 * 1024 * 1024,
-  ALLOWED_COLORS: ["white", "yellow", "mint", "sky", "lavender", "peach"],
+  ALLOWED_COLORS: ["white", "red", "orange", "yellow", "green", "blue", "indigo", "violet", "coral", "mint", "sky", "lavender", "peach"],
+  ALLOWED_BACKGROUNDS: ["none", "sunset_arch", "beach", "groceries", "notes_pencil", "forest", "aurora_gradient"],
   ALLOWED_THEMES: ["dark", "light"],
   SHEETS: {
     Users_Data: [
@@ -69,7 +70,8 @@ var SCHEMA_CONFIG = {
       "Subscription_ID",
       "Reminder_Sent",
       "Reminder_Error",
-      "Attachments"
+      "Attachments",
+      "Background"
     ],
     User_Sessions: [
       "Token",
@@ -789,6 +791,20 @@ function validateSession_(ss, userId, sessionToken) {
 function normalizeColor_(color) {
   var c = String(color || "white").trim().toLowerCase();
   return SCHEMA_CONFIG.ALLOWED_COLORS.indexOf(c) !== -1 ? c : "white";
+}
+
+function normalizeBackground_(bg) {
+  var raw = cleanSheetString_(bg);
+  if (!raw) return "none";
+  var gradMatch = /^grad:#([0-9a-f]{6}):#([0-9a-f]{6})(?::(\d{1,3}))?$/i.exec(raw);
+  if (gradMatch) {
+    var angle = gradMatch[3] !== undefined ? parseInt(gradMatch[3], 10) : 135;
+    if (isNaN(angle)) angle = 135;
+    angle = Math.max(0, Math.min(360, angle));
+    return "grad:#" + gradMatch[1].toLowerCase() + ":#" + gradMatch[2].toLowerCase() + ":" + angle;
+  }
+  var lower = raw.toLowerCase();
+  return SCHEMA_CONFIG.ALLOWED_BACKGROUNDS.indexOf(lower) !== -1 ? lower : "none";
 }
 
 function normalizePinned_(value) {
@@ -2166,7 +2182,8 @@ function handleFetchNotes_(params) {
         Subscription_ID: h.Subscription_ID !== undefined ? cleanSheetString_(data[r][h.Subscription_ID]) : "",
         Reminder_Sent: h.Reminder_Sent !== undefined ? cleanSheetString_(data[r][h.Reminder_Sent]) : "",
         Reminder_Error: h.Reminder_Error !== undefined ? cleanSheetString_(data[r][h.Reminder_Error]) : "",
-        Attachments: h.Attachments !== undefined ? parseNoteAttachments_(data[r][h.Attachments]) : []
+        Attachments: h.Attachments !== undefined ? parseNoteAttachments_(data[r][h.Attachments]) : [],
+        Background: h.Background !== undefined ? normalizeBackground_(data[r][h.Background]) : "none"
       });
     }
 
@@ -2202,6 +2219,7 @@ function handleAddNote_(params) {
   var content = String(params.content || "").trim();
   var category = String(params.category || "").trim() || "General";
   var color = normalizeColor_(params.color);
+  var background = normalizeBackground_(params.background);
   var pinned = normalizePinned_(params.pinned);
   var reminderAt = normalizeReminderAt_(params.reminderAt);
 
@@ -2251,7 +2269,8 @@ function handleAddNote_(params) {
     Subscription_ID: cleanSubId || SCHEMA_CONFIG.DEFAULT_VALUE,
     Reminder_Sent: "No",
     Reminder_Error: SCHEMA_CONFIG.DEFAULT_VALUE,
-    Attachments: serializedAttachments || SCHEMA_CONFIG.DEFAULT_VALUE
+    Attachments: serializedAttachments || SCHEMA_CONFIG.DEFAULT_VALUE,
+    Background: background === "none" ? SCHEMA_CONFIG.DEFAULT_VALUE : background
   });
 
   appendPlainTextRow_(notesSheet, newRow);
@@ -2276,6 +2295,7 @@ function handleAddNote_(params) {
       Reminder_Sent: "No",
       Reminder_Error: "",
       Attachments: parsedAttachments,
+      Background: background,
       subscriptionSaved: Boolean(cleanSubId)
     }
   });
@@ -2372,6 +2392,13 @@ function handleEditNote_(params) {
         data[r][h.Attachments] = storedAtts;
       }
 
+      if (params.background !== undefined && h.Background !== undefined) {
+        var nextBg = normalizeBackground_(params.background);
+        var storedBg = nextBg === "none" ? SCHEMA_CONFIG.DEFAULT_VALUE : nextBg;
+        notesSheet.getRange(r + 1, h.Background + 1).setNumberFormat("@").setValue(storedBg);
+        data[r][h.Background] = storedBg;
+      }
+
       notesSheet.getRange(r + 1, h.Updated_At + 1).setNumberFormat("@").setValue(istNow);
 
       var updatedNoteObj = {
@@ -2392,6 +2419,7 @@ function handleEditNote_(params) {
         Reminder_Sent: h.Reminder_Sent !== undefined ? cleanSheetString_(data[r][h.Reminder_Sent]) : "",
         Reminder_Error: h.Reminder_Error !== undefined ? cleanSheetString_(data[r][h.Reminder_Error]) : "",
         Attachments: h.Attachments !== undefined ? parseNoteAttachments_(data[r][h.Attachments]) : [],
+        Background: h.Background !== undefined ? normalizeBackground_(data[r][h.Background]) : "none",
         subscriptionSaved: Boolean(currentSubId)
       };
 

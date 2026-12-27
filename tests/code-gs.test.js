@@ -2010,5 +2010,90 @@ test("OneSignal LatestDeviceID enforces strict per-user isolation and last-login
   assert.equal(getLatestDevice(userA.data.userId), "N/A");
 });
 
+test("Code.gs persists scenic & custom gradient backgrounds and coral/indigo colors in Notes_Data", () => {
+  const gas = createGasSandbox();
+  gas.sandbox.ensureSchema_();
+
+  const notesSheet = gas.ss.getSheetByName("Notes_Data");
+  const headers = notesSheet.getDataRange().getValues()[0];
+  assert.ok(headers.includes("Background"), "Notes_Data schema must include Background column");
+
+  const signup = gas.callPost({
+    action: "signup",
+    fullName: "Neha Bg",
+    email: "neha.bg@example.com",
+    username: "neha_bg",
+    password: "Password1!",
+    pin: "1234"
+  });
+  assert.equal(signup.success, true);
+  const { userId, sessionToken } = signup.data;
+
+  // Add note with coral color and custom gradient background
+  const added = gas.callPost({
+    action: "add",
+    userId,
+    sessionToken,
+    title: "Gradient Note",
+    content: "Saved with custom gradient",
+    color: "coral",
+    background: "grad:#6366F1:#EC4899:135"
+  });
+  assert.equal(added.success, true);
+  assert.equal(added.data.Color, "coral");
+  assert.equal(added.data.Background, "grad:#6366f1:#ec4899:135");
+
+  // Edit note background only -> aurora_gradient
+  const edited = gas.callPost({
+    action: "edit",
+    userId,
+    sessionToken,
+    noteId: added.data.Note_ID,
+    background: "aurora_gradient"
+  });
+  assert.equal(edited.success, true);
+  assert.equal(edited.data.Title, "Gradient Note");
+  assert.equal(edited.data.Color, "coral");
+  assert.equal(edited.data.Background, "aurora_gradient");
+
+  // Edit note with custom gradient + indigo color and verify via fetch
+  const editedGrad = gas.callPost({
+    action: "edit",
+    userId,
+    sessionToken,
+    noteId: added.data.Note_ID,
+    color: "indigo",
+    background: "grad:#1E1B4B:#312E81:225"
+  });
+  assert.equal(editedGrad.success, true);
+  assert.equal(editedGrad.data.Color, "indigo");
+  assert.equal(editedGrad.data.Background, "grad:#1e1b4b:#312e81:225");
+
+  const fetched = gas.callGet({ action: "fetch", userId, sessionToken });
+  assert.equal(fetched.success, true);
+  assert.equal(fetched.data.length, 1);
+  assert.equal(fetched.data[0].Background, "grad:#1e1b4b:#312e81:225");
+  assert.equal(fetched.data[0].Color, "indigo");
+
+  // Invalid backgrounds sanitize safely to "none"
+  assert.equal(gas.sandbox.normalizeBackground_("javascript:alert(1)"), "none");
+  assert.equal(gas.sandbox.normalizeBackground_("grad:#zzzzzz:#111111:135"), "none");
+  assert.equal(gas.sandbox.normalizeBackground_("sunset_arch"), "sunset_arch");
+
+  // Rainbow colors Red, Orange, Yellow, Green, Blue, Indigo, Violet all persist cleanly
+  for (const colKey of ["red", "orange", "yellow", "green", "blue", "indigo", "violet"]) {
+    const resCol = gas.callPost({
+      action: "edit",
+      userId,
+      sessionToken,
+      noteId: added.data.Note_ID,
+      color: colKey
+    });
+    assert.equal(resCol.success, true);
+    assert.equal(resCol.data.Color, colKey);
+  }
+});
+
+
 
 
