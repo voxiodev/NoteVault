@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * SheetKeep — Enterprise Multi-User Notes Backend (Google Apps Script)
+ * NoteVault — Enterprise Multi-User Notes Backend (Google Apps Script)
  * ============================================================================
  * Web App Deployment Checklist (Required for GitHub Pages & All Devices):
  *   1. Click Deploy -> Manage deployments -> Edit (pencil icon) -> Version: New version
@@ -177,7 +177,7 @@ function doGet(e) {
       ensureSchema_();
       return jsonResponse_({
         success: true,
-        message: "SheetKeep API is online.",
+        message: "NoteVault API is online.",
         serverTimeIST: getISTNow_()
       });
     }
@@ -233,7 +233,7 @@ function doPost(e) {
       case "health":
         return jsonResponse_({
           success: true,
-          message: "SheetKeep API is online.",
+          message: "NoteVault API is online.",
           serverTimeIST: getISTNow_()
         });
       case "fetch":
@@ -3506,7 +3506,7 @@ function formatShareRecord_(ss, rowData, sh, liveNoteMatch, collaborators) {
   return {
     noteId: noteId,
     ownerId: ownerId,
-    ownerName: cleanSheetText_(rowData[sh.Owner_Name], "SheetKeep User"),
+    ownerName: cleanSheetText_(rowData[sh.Owner_Name], "NoteVault User"),
     ownerEmail: cleanSheetText_(rowData[sh.Owner_Email], ""),
     publicEnabled: publicEnabled,
     publicPermission: publicPermission,
@@ -3577,7 +3577,7 @@ function cleanupSharesForNote_(ss, noteId, ownerId) {
 
 function upsertShareRowForNote_(ss, auth, noteId, params) {
   var ownerId = String(auth.rowData[auth.headerMap.User_ID] || "").trim();
-  var ownerName = String(params.ownerName || "").trim() || cleanSheetText_(auth.rowData[auth.headerMap.Full_Name], "SheetKeep User");
+  var ownerName = String(params.ownerName || "").trim() || cleanSheetText_(auth.rowData[auth.headerMap.Full_Name], "NoteVault User");
   var ownerEmail = String(params.ownerEmail || "").trim().toLowerCase() || cleanSheetText_(auth.rowData[auth.headerMap.Email], "").toLowerCase();
 
   var liveNoteMatch = findNoteByIdAndOwner_(ss, noteId, ownerId);
@@ -3721,7 +3721,7 @@ function handleGetPublicShare_(params) {
           success: true,
           data: {
             noteId: noteId,
-            ownerName: cleanSheetText_(data[r][sh.Owner_Name], "SheetKeep User"),
+            ownerName: cleanSheetText_(data[r][sh.Owner_Name], "NoteVault User"),
             permission: normalizeSharePermission_(data[r][sh.Public_Permission]),
             note: noteObj,
             version: isNaN(versionNum) || versionNum < 1 ? 1 : versionNum,
@@ -3770,7 +3770,7 @@ function handleGetNoteShare_(params) {
         data: {
           noteId: noteId,
           ownerId: userId,
-          ownerName: cleanSheetText_(auth.rowData[auth.headerMap.Full_Name], "SheetKeep User"),
+          ownerName: cleanSheetText_(auth.rowData[auth.headerMap.Full_Name], "NoteVault User"),
           ownerEmail: cleanSheetText_(auth.rowData[auth.headerMap.Email], "").toLowerCase(),
           publicEnabled: false,
           publicPermission: "view",
@@ -3897,7 +3897,7 @@ function handleListShares_(params) {
       sharedWithMe.push({
         noteId: entry.noteId,
         ownerId: entry.ownerId,
-        ownerName: shareInfo ? cleanSheetText_(shareInfo.rowData[sh.Owner_Name], "SheetKeep User") : "SheetKeep User",
+        ownerName: shareInfo ? cleanSheetText_(shareInfo.rowData[sh.Owner_Name], "NoteVault User") : "NoteVault User",
         ownerEmail: shareInfo ? cleanSheetText_(shareInfo.rowData[sh.Owner_Email], "") : "",
         permission: entry.permission,
         note: noteObj,
@@ -4134,7 +4134,7 @@ function handleEditPublicShare_(params) {
       message: "Saved successfully.",
       data: {
         noteId: noteId,
-        ownerName: cleanSheetText_(sData[r][sh.Owner_Name], "SheetKeep User"),
+        ownerName: cleanSheetText_(sData[r][sh.Owner_Name], "NoteVault User"),
         permission: "edit",
         note: {
           Title: finalTitle,
@@ -4299,7 +4299,7 @@ function getOneSignalConfig_() {
 }
 
 function logReminderDiagnostic_(level, message, details) {
-  var line = "[SheetKeep Reminder] " + message + (details ? " | " + JSON.stringify(details) : "");
+  var line = "[NoteVault Reminder] " + message + (details ? " | " + JSON.stringify(details) : "");
   try {
     if (level === "error" && typeof console !== "undefined" && console.error) {
       console.error(line);
@@ -4423,7 +4423,7 @@ function checkAndSendOneSignalReminders() {
       continue;
     }
 
-    var noteTitle = (h.Title !== undefined && cleanSheetString_(row[h.Title])) || "SheetKeep Reminder";
+    var noteTitle = (h.Title !== undefined && cleanSheetString_(row[h.Title])) || "NoteVault Reminder";
     var noteBody = (h.Content !== undefined && cleanSheetString_(row[h.Content])) || "Aapka reminder time ho gaya hai!";
 
     var result = sendOneSignalPush_(appId, restApiKey, latestDeviceId, noteTitle, noteBody);

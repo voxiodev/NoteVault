@@ -129,8 +129,8 @@ test("buildManifestConfig and manifest.json satisfy WebAPK and GitHub Pages subd
 
   for (const manifest of [manifestFromHelper, manifestFromDisk]) {
     assert.equal(manifest.id, "./");
-    assert.equal(manifest.name, "SheetKeep");
-    assert.equal(manifest.short_name, "SheetKeep");
+    assert.equal(manifest.name, "NoteVault");
+    assert.equal(manifest.short_name, "NoteVault");
     assert.ok(manifest.short_name.length <= 12);
     assert.equal(manifest.start_url, "./");
     assert.equal(manifest.scope, "./");

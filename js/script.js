@@ -1690,7 +1690,7 @@ function checkDueReminders() {
     });
     try {
       if (typeof Notification !== "undefined" && Notification.permission === "granted") {
-        const n = new Notification("SheetKeep Reminder — " + titleText, {
+        const n = new Notification("NoteVault Reminder — " + titleText, {
           body: bodyText,
           icon: "./icons/icon-192.png",
           tag: key
@@ -3540,7 +3540,7 @@ function renderWorkspace() {
     const subEl = document.getElementById("workspace-subheading");
     if (isShared) {
       if (headingEl) headingEl.textContent = "Shared with Me";
-      if (subEl) subEl.textContent = "Notes shared with you by other SheetKeep users";
+      if (subEl) subEl.textContent = "Notes shared with you by other NoteVault users";
       if (resetCatBtn) resetCatBtn.classList.add("hidden");
       if (gridMatchWrap) gridMatchWrap.classList.add("hidden");
       if (activeChipsWrap) {
@@ -3692,7 +3692,7 @@ function renderWorkspace() {
         : "No shared notes yet";
       document.getElementById("empty-state-desc").textContent = query
         ? "Try another keyword or clear your search filter."
-        : "When another SheetKeep user shares a note with your email, it will appear here.";
+        : "When another NoteVault user shares a note with your email, it will appear here.";
     } else {
       emptyBox.classList.add("hidden");
       const sharedEntries = visibleShared.map((item) => {
@@ -4886,7 +4886,7 @@ async function openPublicShareScreen(token) {
   if (loadingBox) loadingBox.classList.remove("hidden");
   if (errorBox) errorBox.classList.add("hidden");
   if (noteCard) noteCard.classList.add("hidden");
-  if (backLabel) backLabel.textContent = session ? "Back to My Notes" : "Open SheetKeep";
+  if (backLabel) backLabel.textContent = session ? "Back to My Notes" : "Open NoteVault";
   setAuthLoading(false);
 
   try {
@@ -4933,7 +4933,7 @@ function renderPublicSharedNote() {
   }
   if (accentBar) accentBar.style.backgroundColor = col.accent;
   if (metaText) {
-    metaText.textContent = "Shared by " + (publicShareData.ownerName || "SheetKeep User") + " · " + (isEditor ? "Editor access" : "View only");
+    metaText.textContent = "Shared by " + (publicShareData.ownerName || "NoteVault User") + " · " + (isEditor ? "Editor access" : "View only");
   }
 
   const subInfoParts = [n.Category || "General"];
@@ -9994,7 +9994,7 @@ if (exportCsvBtn) {
     }
     const csv = window.SheetKeepUtils ? window.SheetKeepUtils.buildNotesCsv(notes) : "";
     const stamp = new Date().toISOString().slice(0, 10);
-    triggerFileDownload("sheetkeep-notes-" + stamp + ".csv", csv, "text/csv;charset=utf-8;");
+    triggerFileDownload("notevault-notes-" + stamp + ".csv", csv, "text/csv;charset=utf-8;");
     notify("success", "CSV Exported", "Downloaded " + notes.length + " note(s) as CSV.");
   });
 }
@@ -10010,7 +10010,7 @@ if (exportJsonBtn) {
       ? window.SheetKeepUtils.buildNotesJson(notes, { userId: session ? session.userId : "" })
       : JSON.stringify(notes, null, 2);
     const stamp = new Date().toISOString().slice(0, 10);
-    triggerFileDownload("sheetkeep-notes-" + stamp + ".json", json, "application/json;charset=utf-8;");
+    triggerFileDownload("notevault-notes-" + stamp + ".json", json, "application/json;charset=utf-8;");
     notify("success", "JSON Exported", "Downloaded " + notes.length + " note(s) as JSON.");
   });
 }
@@ -10864,7 +10864,7 @@ function syncNotificationButtonsUI() {
         "Notifications are blocked in your browser settings. Allow notifications for this site to receive reminder alerts.";
     } else if (browserPerm === "unsupported") {
       profStatus.textContent =
-        "Push notifications are not supported in this browser. On iPhone/iPad, install SheetKeep to your Home Screen first.";
+        "Push notifications are not supported in this browser. On iPhone/iPad, install NoteVault to your Home Screen first.";
     } else if (browserPerm === "granted" && subId) {
       profStatus.textContent = "Notifications are enabled on this device.";
     } else {
@@ -10915,10 +10915,10 @@ async function syncSubscriptionIdToServer(force) {
         renderWorkspace();
       }
     } else if (res && res.message) {
-      console.warn("[SheetKeep] Failed to sync LatestDeviceID:", res.message);
+      console.warn("[NoteVault] Failed to sync LatestDeviceID:", res.message);
     }
   } catch (err) {
-    console.warn("[SheetKeep] Failed to sync LatestDeviceID:", err && err.message ? err.message : err);
+    console.warn("[NoteVault] Failed to sync LatestDeviceID:", err && err.message ? err.message : err);
   } finally {
     subscriptionSyncInFlight = false;
   }
@@ -10935,7 +10935,7 @@ async function handleEnableNotificationsClick() {
     notify(
       "info",
       "Not Supported",
-      "This browser does not support push notifications. On iOS, add SheetKeep to your Home Screen first."
+      "This browser does not support push notifications. On iOS, add NoteVault to your Home Screen first."
     );
     return;
   }

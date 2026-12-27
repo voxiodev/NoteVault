@@ -3,15 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>SheetKeep — Multi-User Notes</title>
+  <title>NoteVault — Multi-User Notes</title>
   <meta name="description" content="Fast, private multi-user notes workspace with offline access and seamless sharing." />
-  <meta property="og:title" content="SheetKeep" />
+  <meta property="og:title" content="NoteVault" />
   <meta property="og:description" content="Fast, private multi-user notes workspace with offline access and seamless sharing." />
   <meta name="theme-color" content="#0B0F17" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="SheetKeep" />
+  <meta name="apple-mobile-web-app-title" content="NoteVault" />
   <meta name="format-detection" content="telephone=no" />
   <meta name="msapplication-TileColor" content="#0B0F17" />
   <link rel="manifest" href="./manifest.json" />
@@ -44,9 +44,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/tailwind.css?v=122" />
+  <link rel="stylesheet" href="./css/tailwind.css?v=123" />
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=122" />
+  <link rel="stylesheet" href="./css/style.css?v=123" />
   <!-- OneSignal Web Push Notifications (v16 SDK) -->
   <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
   <script>
@@ -92,7 +92,7 @@
           window.__sheetKeepOneSignalReady = false;
           window.__sheetKeepOneSignalInitError = errMsg;
           if (typeof console !== "undefined" && console.error) {
-            console.error("[SheetKeep] OneSignal init failed:", errMsg);
+            console.error("[NoteVault] OneSignal init failed:", errMsg);
           }
         }
       }
@@ -124,7 +124,7 @@
         }
       } catch (subErr) {
         if (typeof console !== "undefined" && console.error) {
-          console.error("[SheetKeep] OneSignal PushSubscription listener failed:", subErr);
+          console.error("[NoteVault] OneSignal PushSubscription listener failed:", subErr);
         }
       }
 
@@ -148,7 +148,7 @@
           </svg>
         </div>
         <span class="font-display text-[14px] sm:text-[15.5px] font-bold tracking-tight whitespace-nowrap shrink-0 text-white">
-          SheetKeep
+          NoteVault
         </span>
       </div>
 
@@ -193,7 +193,7 @@
         </button>
 
         <!-- PWA Install App Button (Hidden on logout page and auto-hidden inside standalone app) -->
-        <button id="pwa-install-btn" type="button" aria-label="Install SheetKeep App" title="Install SheetKeep App" class="hidden items-center justify-center gap-1.5 rounded-xl border border-white/[0.12] bg-[#182034]/90 px-2 sm:px-3 py-1.5 text-[11.5px] font-semibold text-slate-100 hover:bg-[#212B45] hover:border-white/20 transition-colors whitespace-nowrap shrink-0 min-h-[32px] min-w-[32px] sm:min-h-[34px]">
+        <button id="pwa-install-btn" type="button" aria-label="Install NoteVault App" title="Install NoteVault App" class="hidden items-center justify-center gap-1.5 rounded-xl border border-white/[0.12] bg-[#182034]/90 px-2 sm:px-3 py-1.5 text-[11.5px] font-semibold text-slate-100 hover:bg-[#212B45] hover:border-white/20 transition-colors whitespace-nowrap shrink-0 min-h-[32px] min-w-[32px] sm:min-h-[34px]">
           <svg class="h-3.5 w-3.5 shrink-0 text-indigo-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
             <polyline points="7 10 12 15 17 10"/>
@@ -305,7 +305,7 @@
       <div class="flex items-center justify-between gap-3">
         <button type="button" id="shared-back-btn" class="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.1] bg-[#151B2B] px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-white/10 hover:text-white transition-colors whitespace-nowrap min-h-[40px]">
           <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
-          <span id="shared-back-label">Open SheetKeep</span>
+          <span id="shared-back-label">Open NoteVault</span>
         </button>
         <div id="shared-meta-text" class="text-[11px] sm:text-xs text-slate-400 truncate"></div>
       </div>
@@ -320,7 +320,7 @@
         <h1 class="font-display text-xl font-bold text-white">Link unavailable</h1>
         <p id="shared-error-desc" class="text-sm text-slate-400 max-w-md mx-auto">This shared link is no longer active or could not be found.</p>
         <button type="button" id="shared-error-home-btn" class="inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] px-5 py-2.5 text-xs font-semibold text-white hover:brightness-110 transition-all min-h-[40px]">
-          Go to SheetKeep
+          Go to NoteVault
         </button>
       </div>
 
@@ -2253,7 +2253,7 @@
 
         <!-- Section 1: Invite Collaborators -->
         <div class="space-y-3">
-          <label for="share-collab-email" class="block text-xs font-semibold text-slate-300">Share with SheetKeep users</label>
+          <label for="share-collab-email" class="block text-xs font-semibold text-slate-300">Share with NoteVault users</label>
           <form id="share-collab-form" novalidate class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
             <input id="share-collab-email" type="text" placeholder="Enter user email or username" autocomplete="off" class="flex-1 min-w-0 rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none min-h-[42px]" />
             <div class="flex items-center gap-2 shrink-0 w-full sm:w-auto">
@@ -2337,21 +2337,21 @@
   <div id="install-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="install-modal-title">
     <div class="w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto rounded-2xl bg-[#151B2B] border border-white/[0.12] p-6 shadow-2xl shadow-black/60">
       <div class="flex items-start justify-between gap-4">
-        <h3 id="install-modal-title" class="font-display text-lg font-bold text-white">Install SheetKeep</h3>
+        <h3 id="install-modal-title" class="font-display text-lg font-bold text-white">Install NoteVault</h3>
         <button type="button" id="install-modal-close" aria-label="Close install instructions" class="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white min-h-[40px] min-w-[40px] flex items-center justify-center">
           <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
         </button>
       </div>
       <div id="install-modal-ios-steps" class="mt-3 space-y-2.5 text-sm text-slate-300 leading-relaxed">
-        <p>To install <strong class="text-white">SheetKeep</strong> on your iPhone or iPad:</p>
+        <p>To install <strong class="text-white">NoteVault</strong> on your iPhone or iPad:</p>
         <ol class="list-decimal list-inside space-y-1.5 text-slate-300">
           <li>Tap the <strong class="text-white">Share</strong> button in Safari&rsquo;s toolbar.</li>
           <li>Scroll down and tap <strong class="text-white">Add to Home Screen</strong>.</li>
-          <li>Tap <strong class="text-white">Add</strong> to launch SheetKeep full-screen.</li>
+          <li>Tap <strong class="text-white">Add</strong> to launch NoteVault full-screen.</li>
         </ol>
       </div>
       <p id="install-modal-generic-steps" class="hidden mt-3 text-sm text-slate-300 leading-relaxed">
-        Open your browser menu and select <strong class="text-white">Install SheetKeep</strong> or <strong class="text-white">Add to Home Screen</strong> to launch SheetKeep as a standalone app.
+        Open your browser menu and select <strong class="text-white">Install NoteVault</strong> or <strong class="text-white">Add to Home Screen</strong> to launch NoteVault as a standalone app.
       </p>
       <button type="button" id="install-modal-ok" class="mt-5 w-full rounded-xl bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] py-2.5 text-sm font-semibold text-white hover:brightness-110 transition-all min-h-[44px]">Got It</button>
     </div>
@@ -2476,12 +2476,12 @@
   <!-- Top-Right Floating Notification Center -->
   <div id="notification-center" aria-label="Notifications" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-[70] flex flex-col items-end gap-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:max-w-[360px] pointer-events-none"></div>
 
-  <script src="./js/auth-session.js?v=122"></script>
-  <script src="./js/pwa.js?v=122"></script>
-  <script src="./js/workspace-utils.js?v=122"></script>
-  <script src="./js/note-backgrounds.js?v=122"></script>
-  <script type="module" src="./js/drive-upload.js?v=122"></script>
-  <script src="./js/script.js?v=122"></script>
+  <script src="./js/auth-session.js?v=123"></script>
+  <script src="./js/pwa.js?v=123"></script>
+  <script src="./js/workspace-utils.js?v=123"></script>
+  <script src="./js/note-backgrounds.js?v=123"></script>
+  <script type="module" src="./js/drive-upload.js?v=123"></script>
+  <script src="./js/script.js?v=123"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {

@@ -82,8 +82,8 @@
     };
     return {
       id: "./",
-      name: "SheetKeep",
-      short_name: "SheetKeep",
+      name: "NoteVault",
+      short_name: "NoteVault",
       description:
         "Fast, private multi-user notes workspace with offline access and note sharing.",
       start_url: "./",
@@ -367,7 +367,7 @@
       writeInstalledFlag(true);
       deferredPrompt = null;
       syncVisibility();
-      onNotify("success", "App Installed", "SheetKeep has been added to your home screen.");
+      onNotify("success", "App Installed", "NoteVault has been added to your home screen.");
     });
 
     if (typeof navigator !== "undefined" && typeof navigator.getInstalledRelatedApps === "function") {

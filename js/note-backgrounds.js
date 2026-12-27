@@ -1,4 +1,4 @@
-// Keep-style Note Colors & Scenic Illustrated Backgrounds for SheetKeep
+// Keep-style Note Colors & Scenic Illustrated Backgrounds for NoteVault
 (function (root, factory) {
   const api = factory();
   if (typeof module !== "undefined" && module.exports) {

@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "SheetKeep",
-  "short_name": "SheetKeep",
+  "name": "NoteVault",
+  "short_name": "NoteVault",
   "description": "Fast, private multi-user notes workspace with offline access and note sharing.",
   "start_url": "./",
   "scope": "./",

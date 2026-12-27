@@ -368,5 +368,5 @@ app.get(['/', '/index.html'], (_req, res) => {
 });
 
 app.listen(PORT, HOST, () => {
-  console.log(`SheetKeep server listening on http://${HOST}:${PORT}`);
+  console.log(`NoteVault server listening on http://${HOST}:${PORT}`);
 });

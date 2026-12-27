@@ -1,4 +1,4 @@
-// Google Drive Integration for SheetKeep (Firebase Auth + Client-Side Drive API v3)
+// Google Drive Integration for NoteVault (Firebase Auth + Client-Side Drive API v3)
 // Access tokens are kept strictly in memory and cleared on sign-out.
 
 const DEFAULT_DRIVE_FOLDER_URL =
