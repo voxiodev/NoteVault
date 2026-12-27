@@ -135,6 +135,7 @@ test("buildManifestConfig and manifest.json satisfy WebAPK and GitHub Pages subd
     assert.equal(manifest.start_url, "./");
     assert.equal(manifest.scope, "./");
     assert.equal(manifest.display, "standalone");
+    assert.deepEqual(manifest.display_override, ["standalone"]);
     assert.ok(manifest.background_color);
     assert.ok(manifest.theme_color);
     assert.ok(
