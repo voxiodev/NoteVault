@@ -2761,7 +2761,7 @@ function enterWorkspace(authData, purgedCount, options) {
   const appScreen = document.getElementById("app-screen");
   const mobNav = document.getElementById("mobile-bottom-nav");
 
-  if (badgeOut) badgeOut.classList.add("hidden");
+  if (badgeOut) badgeOut.classList.remove("hidden");
   if (pillOut) pillOut.classList.add("hidden");
   if (searchWrap) searchWrap.classList.add("lg:flex");
   if (signedInActions) signedInActions.classList.remove("hidden");

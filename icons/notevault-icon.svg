@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <defs>
+    <linearGradient id="nvHeaderGrad" x1="25" y1="15" x2="25" y2="35" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F9BC63"/>
+      <stop offset="100%" stop-color="#F4A540"/>
+    </linearGradient>
+    <linearGradient id="nvPaperGrad" x1="24" y1="35" x2="86" y2="85" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFF5E4"/>
+      <stop offset="100%" stop-color="#FDE9C4"/>
+    </linearGradient>
+    <linearGradient id="nvBackBottomGrad" x1="26" y1="84" x2="26" y2="100" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FBCE8B"/>
+      <stop offset="100%" stop-color="#F6B257"/>
+    </linearGradient>
+    <linearGradient id="nvPenBarrelGrad" x1="82" y1="45" x2="101" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FBBF69"/>
+      <stop offset="100%" stop-color="#EC9833"/>
+    </linearGradient>
+    <linearGradient id="nvNibGrad" x1="65" y1="68" x2="84" y2="90" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFF6E5"/>
+      <stop offset="100%" stop-color="#F9D79E"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Back sticky pad bottom peeking strip (stops cleanly before nib) -->
+  <path
+    d="M27 83 V90 C27 95.523 31.477 100 37 100 H55 C57 100 57 83 57 83 Z"
+    fill="url(#nvBackBottomGrad)"
+  />
+  <path
+    d="M27 83 V90 C27 95.523 31.477 100 37 100 H54"
+    stroke="#D07916"
+    stroke-width="5.2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- Top amber sticky note header band -->
+  <path
+    d="M25 28 C25 20.82 30.82 15 38 15 H78 C85.18 15 91 20.82 91 28 V35 H25 V28 Z"
+    fill="url(#nvHeaderGrad)"
+    stroke="#D07916"
+    stroke-width="5.2"
+    stroke-linejoin="round"
+  />
+
+  <!-- Front curling ivory paper sheet -->
+  <path
+    d="M25 35 H91 V68 C81 74 68 81 58 84 H14.5 C21.2 72.5 24.4 57 25 35 Z"
+    fill="url(#nvPaperGrad)"
+  />
+  <!-- Peeling front sheet outline -->
+  <path
+    d="M25 35 H91 V64"
+    stroke="#D07916"
+    stroke-width="5.2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M25 35 C24.4 57 21.2 72.5 14.5 84 H56"
+    stroke="#D07916"
+    stroke-width="5.2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- Fountain pen angled down-left -->
+  <g transform="rotate(42 84 74)">
+    <!-- Nib -->
+    <path
+      d="M73.5 72 L94.5 72 L97.5 84.5 L84 108 L70.5 84.5 Z"
+      fill="url(#nvNibGrad)"
+      stroke="#D07916"
+      stroke-width="5"
+      stroke-linejoin="round"
+      stroke-linecap="round"
+    />
+    <!-- Slit & breather hole -->
+    <path
+      d="M84 88 V105.5"
+      stroke="#D07916"
+      stroke-width="3.2"
+      stroke-linecap="round"
+    />
+    <circle cx="84" cy="85" r="3.6" fill="#D07916"/>
+    <!-- Capsule-rounded barrel -->
+    <rect
+      x="73"
+      y="43"
+      width="22"
+      height="30"
+      rx="11"
+      fill="url(#nvPenBarrelGrad)"
+      stroke="#D07916"
+      stroke-width="5"
+      stroke-linejoin="round"
+    />
+  </g>
+</svg>

@@ -15,9 +15,10 @@
   <meta name="format-detection" content="telephone=no" />
   <meta name="msapplication-TileColor" content="#0B0F17" />
   <link rel="manifest" href="./manifest.json" />
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
-  <link rel="icon" type="image/png" sizes="512x512" href="./icons/icon-512.png" />
-  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
+  <link rel="icon" type="image/svg+xml" href="./icons/notevault-icon.svg?v=124" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=124" />
+  <link rel="icon" type="image/png" sizes="512x512" href="./icons/icon-512.png?v=124" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=124" />
   <script>
     window.__deferredPWAInstallPrompt = null;
     window.addEventListener('beforeinstallprompt', function (e) {
@@ -44,9 +45,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/tailwind.css?v=123" />
+  <link rel="stylesheet" href="./css/tailwind.css?v=124" />
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=123" />
+  <link rel="stylesheet" href="./css/style.css?v=124" />
   <!-- OneSignal Web Push Notifications (v16 SDK) -->
   <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
   <script>
@@ -140,12 +141,9 @@
     <div class="pointer-events-auto mx-auto w-full max-w-[1180px] h-[46px] sm:h-[52px] px-2.5 sm:px-3.5 rounded-2xl border border-white/[0.12] bg-[#101521]/85 backdrop-blur-xl shadow-[0_12px_32px_-10px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.08)] flex items-center justify-between gap-2 sm:gap-3.5 transition-all duration-200">
       <!-- Zone 1: Brand Wordmark -->
       <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-        <!-- Logged-Out Brand Badge -->
-        <div id="brand-badge-loggedout" class="h-7 w-7 sm:h-8 sm:w-8 rounded-[10px] bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center shadow-md shadow-emerald-500/20 shrink-0" aria-hidden="true">
-          <svg class="h-3.5 w-3.5 sm:h-4 sm:w-4 text-slate-950" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z"/>
-            <path d="M15 3v4a2 2 0 0 0 2 2h4"/>
-          </svg>
+        <!-- NoteVault Brand App Icon -->
+        <div id="brand-badge-loggedout" class="h-7 w-7 sm:h-8 sm:w-8 rounded-[10px] bg-[#F9F6EF] border border-[#D07916]/25 flex items-center justify-center shadow-md shadow-amber-900/20 overflow-hidden shrink-0" aria-hidden="true">
+          <img src="./icons/notevault-icon.svg?v=124" alt="" class="h-[88%] w-[88%] object-contain" />
         </div>
         <span class="font-display text-[14px] sm:text-[15.5px] font-bold tracking-tight whitespace-nowrap shrink-0 text-white">
           NoteVault
@@ -291,10 +289,9 @@
 
   <!-- Auth Loading State on Refresh / Launch (Prevents flash of login screen while restoring session) -->
   <div id="auth-loading-screen" role="status" aria-live="polite" class="flex-1 flex flex-col items-center justify-center gap-3 px-4 py-12">
-    <div class="h-10 w-10 rounded-2xl bg-gradient-to-br from-emerald-400 via-teal-400 to-cyan-500 flex items-center justify-center shadow-lg shadow-emerald-500/20">
-      <svg class="h-5 w-5 text-slate-950 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M21 12a9 9 0 1 1-6.219-8.56" />
-      </svg>
+    <div class="relative h-14 w-14 rounded-2xl bg-[#F9F6EF] border border-[#D07916]/25 flex items-center justify-center shadow-xl shadow-black/30">
+      <img src="./icons/notevault-icon.svg?v=124" alt="" class="h-11 w-11 object-contain" />
+      <span class="pointer-events-none absolute -inset-1.5 rounded-[20px] border-2 border-transparent border-t-[#F5A642] animate-spin" aria-hidden="true"></span>
     </div>
     <p class="font-display text-sm font-semibold text-slate-300">Restoring your workspace...</p>
   </div>
@@ -398,16 +395,25 @@
 
       <!-- Top-Left Brand Lockup (Horizontal) -->
       <div class="auth-brand-desktop">
-        <svg viewBox="0 0 48 48" fill="none" class="auth-logo-svg-desktop" aria-hidden="true">
-          <path d="M9 9.5C9 7.567 10.567 6 12.5 6H31.5C33.433 6 35 7.567 35 9.5V29L27 37H12.5C10.567 37 9 35.433 9 33.5V9.5Z" fill="#FDE6B3" stroke="#3B2818" stroke-width="2.2" stroke-linejoin="round"/>
-          <path d="M9 10C9 7.79086 10.7909 6 13 6H31C33.2091 6 35 7.79086 35 10V13H9V10Z" fill="#F59E0B" stroke="#3B2818" stroke-width="2" stroke-linejoin="round"/>
-          <path d="M27 37V30.5C27 29.6716 27.6716 29 28.5 29H35L27 37Z" fill="#D97706" stroke="#3B2818" stroke-width="2" stroke-linejoin="round"/>
-          <path d="M14.5 19.5H27.5M14.5 25H23" stroke="#9A5416" stroke-width="1.9" stroke-linecap="round"/>
-          <g transform="rotate(42 34 31)">
-            <rect x="30.8" y="16" width="6.4" height="16" rx="2" fill="#D97706" stroke="#3B2818" stroke-width="2"/>
-            <path d="M30.8 32H37.2L34 40.5L30.8 32Z" fill="#FDE6B3" stroke="#3B2818" stroke-width="1.9" stroke-linejoin="round"/>
-            <path d="M34 34.5V40" stroke="#3B2818" stroke-width="1.4" stroke-linecap="round"/>
-            <circle cx="34" cy="34.2" r="1.1" fill="#3B2818"/>
+        <svg viewBox="0 0 120 120" fill="none" class="auth-logo-svg-desktop" aria-hidden="true">
+          <defs>
+            <linearGradient id="nvDHeader" x1="25" y1="15" x2="25" y2="35" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#F9BC63"/><stop offset="100%" stop-color="#F4A540"/></linearGradient>
+            <linearGradient id="nvDPaper" x1="24" y1="35" x2="86" y2="85" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FFF5E4"/><stop offset="100%" stop-color="#FDE9C4"/></linearGradient>
+            <linearGradient id="nvDBack" x1="26" y1="84" x2="26" y2="100" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FBCE8B"/><stop offset="100%" stop-color="#F6B257"/></linearGradient>
+            <linearGradient id="nvDPen" x1="82" y1="45" x2="101" y2="64" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FBBF69"/><stop offset="100%" stop-color="#EC9833"/></linearGradient>
+            <linearGradient id="nvDNib" x1="65" y1="68" x2="84" y2="90" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FFF6E5"/><stop offset="100%" stop-color="#F9D79E"/></linearGradient>
+          </defs>
+          <path d="M27 83 V90 C27 95.523 31.477 100 37 100 H55 C57 100 57 83 57 83 Z" fill="url(#nvDBack)"/>
+          <path d="M27 83 V90 C27 95.523 31.477 100 37 100 H54" stroke="#D07916" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M25 28 C25 20.82 30.82 15 38 15 H78 C85.18 15 91 20.82 91 28 V35 H25 V28 Z" fill="url(#nvDHeader)" stroke="#D07916" stroke-width="5.2" stroke-linejoin="round"/>
+          <path d="M25 35 H91 V68 C81 74 68 81 58 84 H14.5 C21.2 72.5 24.4 57 25 35 Z" fill="url(#nvDPaper)"/>
+          <path d="M25 35 H91 V64" stroke="#D07916" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M25 35 C24.4 57 21.2 72.5 14.5 84 H56" stroke="#D07916" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <g transform="rotate(42 84 74)">
+            <path d="M73.5 72 L94.5 72 L97.5 84.5 L84 108 L70.5 84.5 Z" fill="url(#nvDNib)" stroke="#D07916" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+            <path d="M84 88 V105.5" stroke="#D07916" stroke-width="3.2" stroke-linecap="round"/>
+            <circle cx="84" cy="85" r="3.6" fill="#D07916"/>
+            <rect x="73" y="43" width="22" height="30" rx="11" fill="url(#nvDPen)" stroke="#D07916" stroke-width="5" stroke-linejoin="round"/>
           </g>
         </svg>
         <span class="auth-brand-text-desktop font-display">NoteVault</span>
@@ -513,16 +519,25 @@
       <div class="auth-form-inner">
         <!-- Mobile Centered Stacked Brand Logo (<= 768px) -->
         <div class="auth-brand-mobile">
-          <svg viewBox="0 0 48 48" fill="none" class="auth-logo-svg-mobile" aria-hidden="true">
-            <path d="M9 9.5C9 7.567 10.567 6 12.5 6H31.5C33.433 6 35 7.567 35 9.5V29L27 37H12.5C10.567 37 9 35.433 9 33.5V9.5Z" fill="#FDE6B3" stroke="#3B2818" stroke-width="2.2" stroke-linejoin="round"/>
-            <path d="M9 10C9 7.79086 10.7909 6 13 6H31C33.2091 6 35 7.79086 35 10V13H9V10Z" fill="#F59E0B" stroke="#3B2818" stroke-width="2" stroke-linejoin="round"/>
-            <path d="M27 37V30.5C27 29.6716 27.6716 29 28.5 29H35L27 37Z" fill="#D97706" stroke="#3B2818" stroke-width="2" stroke-linejoin="round"/>
-            <path d="M14.5 19.5H27.5M14.5 25H23" stroke="#9A5416" stroke-width="1.9" stroke-linecap="round"/>
-            <g transform="rotate(42 34 31)">
-              <rect x="30.8" y="16" width="6.4" height="16" rx="2" fill="#D97706" stroke="#3B2818" stroke-width="2"/>
-              <path d="M30.8 32H37.2L34 40.5L30.8 32Z" fill="#FDE6B3" stroke="#3B2818" stroke-width="1.9" stroke-linejoin="round"/>
-              <path d="M34 34.5V40" stroke="#3B2818" stroke-width="1.4" stroke-linecap="round"/>
-              <circle cx="34" cy="34.2" r="1.1" fill="#3B2818"/>
+          <svg viewBox="0 0 120 120" fill="none" class="auth-logo-svg-mobile" aria-hidden="true">
+            <defs>
+              <linearGradient id="nvMHeader" x1="25" y1="15" x2="25" y2="35" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#F9BC63"/><stop offset="100%" stop-color="#F4A540"/></linearGradient>
+              <linearGradient id="nvMPaper" x1="24" y1="35" x2="86" y2="85" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FFF5E4"/><stop offset="100%" stop-color="#FDE9C4"/></linearGradient>
+              <linearGradient id="nvMBack" x1="26" y1="84" x2="26" y2="100" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FBCE8B"/><stop offset="100%" stop-color="#F6B257"/></linearGradient>
+              <linearGradient id="nvMPen" x1="82" y1="45" x2="101" y2="64" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FBBF69"/><stop offset="100%" stop-color="#EC9833"/></linearGradient>
+              <linearGradient id="nvMNib" x1="65" y1="68" x2="84" y2="90" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FFF6E5"/><stop offset="100%" stop-color="#F9D79E"/></linearGradient>
+            </defs>
+            <path d="M27 83 V90 C27 95.523 31.477 100 37 100 H55 C57 100 57 83 57 83 Z" fill="url(#nvMBack)"/>
+            <path d="M27 83 V90 C27 95.523 31.477 100 37 100 H54" stroke="#D07916" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M25 28 C25 20.82 30.82 15 38 15 H78 C85.18 15 91 20.82 91 28 V35 H25 V28 Z" fill="url(#nvMHeader)" stroke="#D07916" stroke-width="5.2" stroke-linejoin="round"/>
+            <path d="M25 35 H91 V68 C81 74 68 81 58 84 H14.5 C21.2 72.5 24.4 57 25 35 Z" fill="url(#nvMPaper)"/>
+            <path d="M25 35 H91 V64" stroke="#D07916" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M25 35 C24.4 57 21.2 72.5 14.5 84 H56" stroke="#D07916" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
+            <g transform="rotate(42 84 74)">
+              <path d="M73.5 72 L94.5 72 L97.5 84.5 L84 108 L70.5 84.5 Z" fill="url(#nvMNib)" stroke="#D07916" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+              <path d="M84 88 V105.5" stroke="#D07916" stroke-width="3.2" stroke-linecap="round"/>
+              <circle cx="84" cy="85" r="3.6" fill="#D07916"/>
+              <rect x="73" y="43" width="22" height="30" rx="11" fill="url(#nvMPen)" stroke="#D07916" stroke-width="5" stroke-linejoin="round"/>
             </g>
           </svg>
           <span class="auth-brand-text-mobile font-display">NoteVault</span>
@@ -2476,12 +2491,12 @@
   <!-- Top-Right Floating Notification Center -->
   <div id="notification-center" aria-label="Notifications" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-[70] flex flex-col items-end gap-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:max-w-[360px] pointer-events-none"></div>
 
-  <script src="./js/auth-session.js?v=123"></script>
-  <script src="./js/pwa.js?v=123"></script>
-  <script src="./js/workspace-utils.js?v=123"></script>
-  <script src="./js/note-backgrounds.js?v=123"></script>
-  <script type="module" src="./js/drive-upload.js?v=123"></script>
-  <script src="./js/script.js?v=123"></script>
+  <script src="./js/auth-session.js?v=124"></script>
+  <script src="./js/pwa.js?v=124"></script>
+  <script src="./js/workspace-utils.js?v=124"></script>
+  <script src="./js/note-backgrounds.js?v=124"></script>
+  <script type="module" src="./js/drive-upload.js?v=124"></script>
+  <script src="./js/script.js?v=124"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {
