@@ -695,15 +695,23 @@ async function apiGet(params) {
 async function apiPost(params) {
   const payload = params && typeof params === "object" ? params : {};
   let requestUrl = SCRIPT_URL;
-  const subIdParam = typeof payload.subscriptionId === "string" ? payload.subscriptionId.trim() : "";
+  const subIdParam = typeof payload.latestDeviceId === "string" && payload.latestDeviceId.trim()
+    ? payload.latestDeviceId.trim()
+    : (typeof payload.subscriptionId === "string" ? payload.subscriptionId.trim() : "");
   const actionName = String(payload.action || "").trim().toLowerCase();
   if (
     subIdParam &&
-    (actionName === "add" || actionName === "edit" || actionName === "reminder" || actionName === "sync_subscription")
+    (actionName === "login" ||
+      actionName === "signup" ||
+      actionName === "add" ||
+      actionName === "edit" ||
+      actionName === "reminder" ||
+      actionName === "sync_subscription")
   ) {
     try {
       const u = new URL(SCRIPT_URL);
       u.searchParams.set("subscriptionId", subIdParam);
+      u.searchParams.set("latestDeviceId", subIdParam);
       requestUrl = u.toString();
     } catch (_e) {}
   }
@@ -2183,6 +2191,7 @@ async function logoutUser(options) {
   session = null;
   isHandlingRemoteLogout = false;
   backgroundSyncInFlight = false;
+  lastSyncedOneSignalSubId = "";
   serverApiToken = "";
   notes = [];
   sharedWithMe = [];
@@ -2485,13 +2494,30 @@ async function syncFromSheets(silent, notifyOnSuccess) {
       }
       checkDueReminders();
       const liveSubId = getOneSignalSubscriptionId();
+      const serverLatestDeviceId =
+        res && typeof res.latestDeviceId === "string" ? res.latestDeviceId.trim() : undefined;
+      if (serverLatestDeviceId !== undefined && session && session.latestDeviceId !== serverLatestDeviceId) {
+        session = Object.assign({}, session, { latestDeviceId: serverLatestDeviceId });
+        persistLocalSession(session);
+        persistSessionCookie(session);
+      }
       if (liveSubId) {
-        const needsSubSync = notes.some((n) => {
-          if (!n || n.Status !== "Active" || !getNoteReminderAt(n)) return false;
-          const rowSub = String(n.Subscription_ID || "").trim();
-          const rowErr = getCleanReminderError(n);
-          return !rowSub || rowSub.toUpperCase() === "N/A" || rowSub !== liveSubId || rowErr.indexOf("Missing Subscription_ID") !== -1;
-        });
+        const userDeviceMismatch =
+          serverLatestDeviceId !== undefined && serverLatestDeviceId !== liveSubId;
+        const needsSubSync =
+          userDeviceMismatch ||
+          notes.some((n) => {
+            if (!n || n.Status !== "Active" || !getNoteReminderAt(n)) return false;
+            const rowSub = String(n.Subscription_ID || "").trim();
+            const rowErr = getCleanReminderError(n);
+            return (
+              !rowSub ||
+              rowSub.toUpperCase() === "N/A" ||
+              rowSub !== liveSubId ||
+              rowErr.indexOf("Missing Subscription_ID") !== -1 ||
+              rowErr.indexOf("Missing LatestDeviceID") !== -1
+            );
+          });
         if (needsSubSync) {
           syncSubscriptionIdToServer(true);
         }
@@ -4645,10 +4671,25 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
   }
   setLoginButtonLoading(true);
   try {
-    const res = await apiPost({ action: "login", email, password });
+    const latestDeviceId = await waitForOneSignalSubscriptionId(1800);
+    const res = await apiPost({
+      action: "login",
+      email,
+      password,
+      latestDeviceId,
+      subscriptionId: latestDeviceId
+    });
     if (res.success && res.data) {
+      lastSyncedOneSignalSubId = latestDeviceId || (res.data.latestDeviceId || "");
       notify("success", "Welcome Back", "Signed in as " + res.data.fullName + ".");
       enterWorkspace(res.data, res.purgedCount);
+      if (!latestDeviceId) {
+        waitForOneSignalSubscriptionId(3500).then((lateId) => {
+          if (lateId && session && session.userId && session.sessionToken) {
+            syncSubscriptionIdToServer(true);
+          }
+        }).catch(() => {});
+      }
     } else {
       notify("error", "Sign In Failed", res.message || "Unable to sign in. Please check your credentials.");
     }
@@ -4703,14 +4744,33 @@ document.getElementById("signup-form").addEventListener("submit", async (e) => {
   let succeeded = false;
   setSignupButtonState("loading");
   try {
-    const res = await apiPost({ action: "signup", fullName, email, username, password, pin, theme: currentTheme });
+    const latestDeviceId = await waitForOneSignalSubscriptionId(1800);
+    const res = await apiPost({
+      action: "signup",
+      fullName,
+      email,
+      username,
+      password,
+      pin,
+      theme: currentTheme,
+      latestDeviceId,
+      subscriptionId: latestDeviceId
+    });
     if (res.success && res.data) {
       succeeded = true;
+      lastSyncedOneSignalSubId = latestDeviceId || (res.data.latestDeviceId || "");
       setSignupButtonState("success");
       notify("success", "Account Created", "Welcome to SheetKeep, " + res.data.fullName + ".");
       await new Promise((resolve) => setTimeout(resolve, 750));
       enterWorkspace(res.data, 0);
       setSignupButtonState("idle");
+      if (!latestDeviceId) {
+        waitForOneSignalSubscriptionId(3500).then((lateId) => {
+          if (lateId && session && session.userId && session.sessionToken) {
+            syncSubscriptionIdToServer(true);
+          }
+        }).catch(() => {});
+      }
     } else {
       notify("error", "Sign Up Failed", res.message || "Could not create account.");
     }
@@ -6399,28 +6459,11 @@ function openImageLightbox(att, srcUrl) {
   const modal = document.getElementById("image-lightbox-modal");
   const img = document.getElementById("lightbox-img");
   const cap = document.getElementById("lightbox-caption");
-  const driveLink = document.getElementById("lightbox-drive-link");
-  const delBtn = document.getElementById("lightbox-delete-btn");
   if (!modal || !img) return;
   const resolvedSrc = getSafeImageSrc(srcUrl || getAttachmentPermanentSrc(att) || "");
   img.referrerPolicy = "no-referrer";
   img.src = resolvedSrc;
   if (cap) cap.textContent = att.name || "Attachment";
-  if (driveLink) {
-    const extUrl = getAttachmentPermanentSrc(att) || att.url || att.webViewLink || "";
-    if (extUrl && /^https:\/\//i.test(extUrl)) {
-      driveLink.href = extUrl;
-      driveLink.classList.remove("hidden");
-    } else {
-      driveLink.classList.add("hidden");
-    }
-  }
-  if (delBtn) {
-    delBtn.onclick = () => {
-      modal.classList.add("hidden");
-      openDeleteDriveFileModal(att);
-    };
-  }
   modal.classList.remove("hidden");
 }
 
@@ -6429,18 +6472,21 @@ function openDeleteDriveFileModal(att) {
   const modal = document.getElementById("delete-drive-file-modal");
   const title = document.getElementById("delete-drive-file-title");
   const desc = document.getElementById("delete-drive-file-desc");
-  const foreverBtn = document.getElementById("delete-drive-forever-btn");
+  const confirmBtn = document.getElementById("delete-drive-forever-btn");
   if (!modal) return;
   const fileId = getAttachmentFileId(att);
   const kind = getAttachmentMediaKind(att);
   const noun = kind === "audio" ? "recording" : kind === "drawing" ? "drawing" : "image";
-  if (title) title.textContent = 'Remove "' + (att.name || noun) + '"?';
+  if (title) title.textContent = 'Delete "' + (att.name || noun) + '"?';
   if (desc) {
     desc.textContent = fileId
-      ? "Choose whether to remove this " + noun + " only from the note, or delete it permanently."
+      ? "This will remove this " + noun + " from the note and permanently delete it."
       : "Remove this " + noun + " from the note?";
   }
-  if (foreverBtn) foreverBtn.classList.toggle("hidden", !fileId);
+  if (confirmBtn) {
+    confirmBtn.textContent = fileId ? "Delete" : "Remove";
+    confirmBtn.classList.remove("hidden");
+  }
   modal.classList.remove("hidden");
 }
 
@@ -7098,47 +7144,37 @@ function duplicateCurrentEditNote() {
   const lbClose = document.getElementById("lightbox-close-btn");
   if (lbClose) lbClose.addEventListener("click", () => document.getElementById("image-lightbox-modal").classList.add("hidden"));
 
-  // Confirm delete attachment / Drive file modal
+  // Confirm delete attachment modal
   const delCancel = document.getElementById("delete-drive-cancel-btn");
-  const delNoteOnly = document.getElementById("delete-drive-note-only-btn");
-  const delDriveForever = document.getElementById("delete-drive-forever-btn");
+  const delConfirm = document.getElementById("delete-drive-forever-btn");
   const delModal = document.getElementById("delete-drive-file-modal");
   if (delCancel) delCancel.addEventListener("click", () => { pendingDeleteAttachment = null; delModal.classList.add("hidden"); });
-  if (delNoteOnly) delNoteOnly.addEventListener("click", async () => {
+  if (delConfirm) delConfirm.addEventListener("click", async () => {
     const att = pendingDeleteAttachment;
     pendingDeleteAttachment = null;
     delModal.classList.add("hidden");
     if (!att) return;
     const targetFileId = getAttachmentFileId(att);
-    editAttachments = editAttachments.filter((a) => {
-      if (!a) return false;
-      if (targetFileId && getAttachmentFileId(a) === targetFileId) return false;
-      return a.id !== att.id;
-    });
-    const noteId = document.getElementById("edit-id").value;
-    syncLocalNoteAttachmentsState(noteId, editAttachments);
-    if (noteId && !noteId.startsWith("TEMP_") && session && session.userId && session.sessionToken && navigator.onLine !== false) {
-      try {
-        await apiPost({
-          action: "edit",
-          userId: session.userId,
-          sessionToken: session.sessionToken,
-          noteId: noteId,
-          attachments: serializeAttachmentsForServer(editAttachments)
-        });
-      } catch (err) {
-        console.error("[AttachmentRemove] Sync failed:", err);
-      }
-    }
-    notify("info", "Removed", "Attachment removed from this note.");
-  });
-  if (delDriveForever) delDriveForever.addEventListener("click", async () => {
-    const att = pendingDeleteAttachment;
-    pendingDeleteAttachment = null;
-    delModal.classList.add("hidden");
-    const targetFileId = getAttachmentFileId(att);
-    if (!att || !targetFileId) return;
     const noteId = (document.getElementById("edit-id") && document.getElementById("edit-id").value) || "";
+    if (!targetFileId) {
+      editAttachments = editAttachments.filter((a) => a && a.id !== att.id);
+      syncLocalNoteAttachmentsState(noteId, editAttachments);
+      if (noteId && !noteId.startsWith("TEMP_") && session && session.userId && session.sessionToken && navigator.onLine !== false) {
+        try {
+          await apiPost({
+            action: "edit",
+            userId: session.userId,
+            sessionToken: session.sessionToken,
+            noteId: noteId,
+            attachments: serializeAttachmentsForServer(editAttachments)
+          });
+        } catch (err) {
+          console.error("[AttachmentRemove] Sync failed:", err);
+        }
+      }
+      notify("info", "Removed", "Attachment removed from this note.");
+      return;
+    }
     setUploadStatus(true, "Deleting...");
     try {
       const res = await apiPost({
@@ -9489,15 +9525,24 @@ async function syncSubscriptionIdToServer(force) {
       action: "sync_subscription",
       userId: session.userId,
       sessionToken: session.sessionToken,
+      latestDeviceId: subId,
       subscriptionId: subId
     });
     if (res && res.success) {
       lastSyncedOneSignalSubId = subId;
+      if (session && session.latestDeviceId !== subId) {
+        session = Object.assign({}, session, { latestDeviceId: subId });
+        persistLocalSession(session);
+        persistSessionCookie(session);
+      }
       if (res.data && res.data.updatedCount > 0) {
         notes = notes.map((n) => {
           if (!n || n.Status !== "Active" || !getNoteReminderAt(n)) return n;
           const prevErr = getCleanReminderError(n);
-          const clearErr = prevErr.indexOf("Missing Subscription_ID") !== -1 || n.Reminder_Sent === "Failed";
+          const clearErr =
+            prevErr.indexOf("Missing Subscription_ID") !== -1 ||
+            prevErr.indexOf("Missing LatestDeviceID") !== -1 ||
+            n.Reminder_Sent === "Failed";
           return Object.assign({}, n, {
             Subscription_ID: subId,
             Reminder_Sent: n.Reminder_Sent === "Failed" ? "No" : n.Reminder_Sent,
@@ -9508,10 +9553,10 @@ async function syncSubscriptionIdToServer(force) {
         renderWorkspace();
       }
     } else if (res && res.message) {
-      console.warn("[SheetKeep] Failed to sync Subscription_ID:", res.message);
+      console.warn("[SheetKeep] Failed to sync LatestDeviceID:", res.message);
     }
   } catch (err) {
-    console.warn("[SheetKeep] Failed to sync Subscription_ID:", err && err.message ? err.message : err);
+    console.warn("[SheetKeep] Failed to sync LatestDeviceID:", err && err.message ? err.message : err);
   } finally {
     subscriptionSyncInFlight = false;
   }

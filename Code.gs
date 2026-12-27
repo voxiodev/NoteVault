@@ -49,7 +49,8 @@ var SCHEMA_CONFIG = {
       "Session_Token",
       "Created_At",
       "Theme",
-      "Avatar_URL"
+      "Avatar_URL",
+      "LatestDeviceID"
     ],
     Notes_Data: [
       "Note_ID",
@@ -606,6 +607,61 @@ function cleanSheetString_(value) {
   return s;
 }
 
+function sanitizeDeviceSubscriptionId_(value) {
+  var s = cleanSheetString_(value);
+  if (!s) return "";
+  var lower = s.toLowerCase();
+  if (lower === "null" || lower === "undefined" || lower === "all" || lower === "none" || lower === "false" || lower === "true") {
+    return "";
+  }
+  if (!/^[A-Za-z0-9_-]{8,128}$/.test(s)) return "";
+  return s;
+}
+
+function setUserLatestDeviceId_(usersSheet, rowIndex, headerMap, deviceId) {
+  if (!usersSheet || !headerMap || headerMap.LatestDeviceID === undefined || !rowIndex || rowIndex < 2) {
+    return "";
+  }
+  var cleanId = sanitizeDeviceSubscriptionId_(deviceId);
+  usersSheet
+    .getRange(rowIndex, headerMap.LatestDeviceID + 1)
+    .setNumberFormat("@")
+    .setValue(cleanId || SCHEMA_CONFIG.DEFAULT_VALUE);
+  return cleanId;
+}
+
+function updateUserLatestDeviceIdByUserId_(ss, userId, deviceId) {
+  var cleanUserId = String(userId || "").trim();
+  var cleanId = sanitizeDeviceSubscriptionId_(deviceId);
+  if (!ss || !cleanUserId || !cleanId) return "";
+  var usersSheet = ss.getSheetByName("Users_Data");
+  if (!usersSheet) return "";
+  var uh = getHeaderMap_(usersSheet);
+  if (uh.User_ID === undefined || uh.LatestDeviceID === undefined) return "";
+  var data = usersSheet.getDataRange().getValues();
+  for (var r = 1; r < data.length; r++) {
+    if (String(data[r][uh.User_ID] || "").trim() === cleanUserId) {
+      return setUserLatestDeviceId_(usersSheet, r + 1, uh, cleanId);
+    }
+  }
+  return "";
+}
+
+function buildUserLatestDeviceMap_(usersSheet) {
+  var map = {};
+  if (!usersSheet) return map;
+  var uh = getHeaderMap_(usersSheet);
+  if (uh.User_ID === undefined || uh.LatestDeviceID === undefined) return map;
+  var data = usersSheet.getDataRange().getValues();
+  for (var r = 1; r < data.length; r++) {
+    var uid = String(data[r][uh.User_ID] || "").trim();
+    if (!uid) continue;
+    var devId = sanitizeDeviceSubscriptionId_(data[r][uh.LatestDeviceID]);
+    map[uid] = devId;
+  }
+  return map;
+}
+
 function parseReminderToISTMillis_(value) {
   if (value === null || value === undefined) return null;
   if (Object.prototype.toString.call(value) === "[object Date]") {
@@ -859,6 +915,9 @@ function handleSignup_(params) {
   var userId = "USR_" + Utilities.getUuid().replace(/-/g, "").substring(0, 12);
   var sessionToken = Utilities.getUuid();
   var createdAt = getISTNow_();
+  var latestDeviceId = sanitizeDeviceSubscriptionId_(
+    params.latestDeviceId || params.subscriptionId || params.deviceId
+  );
 
   var newRow = buildRowFromObject_(h, {
     User_ID: userId,
@@ -870,7 +929,8 @@ function handleSignup_(params) {
     Session_Token: sessionToken,
     Created_At: createdAt,
     Theme: theme,
-    Avatar_URL: ""
+    Avatar_URL: "",
+    LatestDeviceID: latestDeviceId || SCHEMA_CONFIG.DEFAULT_VALUE
   });
 
   appendPlainTextRow_(usersSheet, newRow);
@@ -886,7 +946,8 @@ function handleSignup_(params) {
       username: username,
       sessionToken: sessionToken,
       theme: theme,
-      avatarUrl: ""
+      avatarUrl: "",
+      latestDeviceId: latestDeviceId
     }
   });
 }
@@ -934,8 +995,13 @@ function handleLogin_(params) {
       var theme = h.Theme !== undefined ? normalizeTheme_(data[r][h.Theme]) : "dark";
       var avatarUrl = h.Avatar_URL !== undefined ? getSafeAvatarUrl_(data[r][h.Avatar_URL]) : "";
       var sessionToken = Utilities.getUuid();
+      var latestDeviceId = sanitizeDeviceSubscriptionId_(
+        params.latestDeviceId || params.subscriptionId || params.deviceId
+      );
 
       usersSheet.getRange(r + 1, h.Session_Token + 1).setNumberFormat("@").setValue(sessionToken);
+      // Always overwrite LatestDeviceID on login (clears old device if new login has no subId yet)
+      setUserLatestDeviceId_(usersSheet, r + 1, h, latestDeviceId);
       revokeDeviceSession_(ss, userId, "", true);
       registerDeviceSession_(ss, userId, sessionToken);
 
@@ -952,7 +1018,8 @@ function handleLogin_(params) {
           username: accountUsername,
           sessionToken: sessionToken,
           theme: theme,
-          avatarUrl: avatarUrl
+          avatarUrl: avatarUrl,
+          latestDeviceId: latestDeviceId
         }
       });
     }
@@ -1897,6 +1964,7 @@ function handleLogout_(params) {
   auth.sheet
     .getRange(auth.rowIndex, auth.headerMap.Session_Token + 1)
     .setValue(SCHEMA_CONFIG.DEFAULT_VALUE);
+  setUserLatestDeviceId_(auth.sheet, auth.rowIndex, auth.headerMap, "");
 
   return jsonResponse_({ success: true });
 }
@@ -2065,6 +2133,9 @@ function handleFetchNotes_(params) {
     var userTheme = auth.headerMap.Theme !== undefined
       ? normalizeTheme_(auth.rowData[auth.headerMap.Theme])
       : "dark";
+    var userLatestDeviceId = auth.headerMap.LatestDeviceID !== undefined
+      ? sanitizeDeviceSubscriptionId_(auth.rowData[auth.headerMap.LatestDeviceID])
+      : "";
 
     var purgedCount = purgeExpiredTrash_(ss, userId);
 
@@ -2108,6 +2179,7 @@ function handleFetchNotes_(params) {
       success: true,
       purgedCount: purgedCount,
       theme: userTheme,
+      latestDeviceId: userLatestDeviceId,
       data: notes
     });
   } finally {
@@ -2155,7 +2227,12 @@ function handleAddNote_(params) {
   var noteId = "NOTE_" + Utilities.getUuid().replace(/-/g, "").substring(0, 12);
   var istNow = getISTNow_();
   var finalTitle = title || "Untitled Note";
-  var cleanSubId = String(params.subscriptionId || "").trim();
+  var cleanSubId = sanitizeDeviceSubscriptionId_(
+    params.latestDeviceId || params.subscriptionId || params.deviceId
+  );
+  if (cleanSubId) {
+    updateUserLatestDeviceIdByUserId_(ss, userId, cleanSubId);
+  }
 
   var newRow = buildRowFromObject_(h, {
     Note_ID: noteId,
@@ -2264,9 +2341,14 @@ function handleEditNote_(params) {
         reminderModified = (nextReminder !== prevReminder) || !nextReminder || prevSent === "Failed";
       }
 
-      var cleanSubId = String(params.subscriptionId || "").trim();
+      var cleanSubId = sanitizeDeviceSubscriptionId_(
+        params.latestDeviceId || params.subscriptionId || params.deviceId
+      );
       var currentSubId = h.Subscription_ID !== undefined ? cleanSheetString_(data[r][h.Subscription_ID]) : "";
       var subIdUpdated = false;
+      if (cleanSubId) {
+        updateUserLatestDeviceIdByUserId_(ss, userId, cleanSubId);
+      }
       if (cleanSubId && h.Subscription_ID !== undefined) {
         notesSheet.getRange(r + 1, h.Subscription_ID + 1).setNumberFormat("@").setValue(cleanSubId);
         data[r][h.Subscription_ID] = cleanSubId;
@@ -2386,11 +2468,16 @@ function handleReminderNote_(params) {
         return jsonResponse_({ success: false, message: "Forbidden: Access denied." });
       }
       var nextReminder = normalizeReminderAt_(params.reminderAt);
-      var cleanSubId = String(params.subscriptionId || "").trim();
+      var cleanSubId = sanitizeDeviceSubscriptionId_(
+        params.latestDeviceId || params.subscriptionId || params.deviceId
+      );
       var currentSubId = h.Subscription_ID !== undefined ? cleanSheetString_(data[r][h.Subscription_ID]) : "";
       var finalSubId = cleanSubId || currentSubId;
       var istNow = getISTNow_();
 
+      if (cleanSubId) {
+        updateUserLatestDeviceIdByUserId_(ss, userId, cleanSubId);
+      }
       if (h.Reminder_At !== undefined) {
         notesSheet.getRange(r + 1, h.Reminder_At + 1).setNumberFormat("@").setValue(nextReminder || SCHEMA_CONFIG.DEFAULT_VALUE);
       }
@@ -2428,53 +2515,61 @@ function handleSyncSubscription_(params) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var userId = String(params.userId || "").trim();
   var sessionToken = String(params.sessionToken || "").trim();
-  var cleanSubId = String(params.subscriptionId || "").trim();
+  var cleanSubId = sanitizeDeviceSubscriptionId_(
+    params.latestDeviceId || params.subscriptionId || params.deviceId
+  );
 
-  if (!validateSession_(ss, userId, sessionToken)) {
+  var auth = getUserRowAndValidate_(ss, userId, sessionToken);
+  if (!auth) {
     return jsonResponse_({ success: false, message: "Unauthorized: Invalid session." });
   }
   if (!cleanSubId) {
-    return jsonResponse_({ success: false, message: "Subscription ID is required." });
+    return jsonResponse_({ success: false, message: "Valid Subscription ID is required." });
   }
+
+  // Overwrite Users_Data.LatestDeviceID strictly for this authenticated active session user
+  setUserLatestDeviceId_(auth.sheet, auth.rowIndex, auth.headerMap, cleanSubId);
 
   var notesSheet = ss.getSheetByName("Notes_Data");
-  var h = getHeaderMap_(notesSheet);
-  if (h.Subscription_ID === undefined) {
-    Logger.log("handleSyncSubscription_: Subscription_ID column missing in Notes_Data.");
-    return jsonResponse_({ success: false, message: "Something went wrong. Please try again." });
-  }
-  var data = notesSheet.getDataRange().getValues();
   var updatedCount = 0;
+  if (notesSheet) {
+    var h = getHeaderMap_(notesSheet);
+    if (h.Subscription_ID !== undefined) {
+      var data = notesSheet.getDataRange().getValues();
+      for (var r = 1; r < data.length; r++) {
+        if (String(data[r][h.User_ID]).trim() !== userId) continue;
+        if (String(data[r][h.Status] || "Active").trim() !== "Active") continue;
+        var hasReminder = h.Reminder_At !== undefined && Boolean(normalizeReminderAt_(data[r][h.Reminder_At]));
+        if (!hasReminder) continue;
 
-  for (var r = 1; r < data.length; r++) {
-    if (String(data[r][h.User_ID]).trim() !== userId) continue;
-    if (String(data[r][h.Status] || "Active").trim() !== "Active") continue;
-    var hasReminder = h.Reminder_At !== undefined && Boolean(normalizeReminderAt_(data[r][h.Reminder_At]));
-    if (!hasReminder) continue;
-
-    var existingSubId = cleanSheetString_(data[r][h.Subscription_ID]);
-    var sentVal = h.Reminder_Sent !== undefined ? cleanSheetString_(data[r][h.Reminder_Sent]) : "";
-    var errVal = h.Reminder_Error !== undefined ? cleanSheetString_(data[r][h.Reminder_Error]) : "";
-    var needsSubUpdate = existingSubId !== cleanSubId;
-    var hasStaleMissingSubErr = errVal.indexOf("Missing Subscription_ID") !== -1;
-    if (needsSubUpdate || hasStaleMissingSubErr) {
-      if (needsSubUpdate) {
-        notesSheet.getRange(r + 1, h.Subscription_ID + 1).setNumberFormat("@").setValue(cleanSubId);
-      }
-      updatedCount++;
-      if (sentVal === "Failed" && h.Reminder_Sent !== undefined) {
-        notesSheet.getRange(r + 1, h.Reminder_Sent + 1).setNumberFormat("@").setValue("No");
-      }
-      if (h.Reminder_Error !== undefined && (sentVal === "Failed" || hasStaleMissingSubErr)) {
-        notesSheet.getRange(r + 1, h.Reminder_Error + 1).setNumberFormat("@").setValue(SCHEMA_CONFIG.DEFAULT_VALUE);
+        var existingSubId = cleanSheetString_(data[r][h.Subscription_ID]);
+        var sentVal = h.Reminder_Sent !== undefined ? cleanSheetString_(data[r][h.Reminder_Sent]) : "";
+        var errVal = h.Reminder_Error !== undefined ? cleanSheetString_(data[r][h.Reminder_Error]) : "";
+        var needsSubUpdate = existingSubId !== cleanSubId;
+        var hasStaleMissingSubErr =
+          errVal.indexOf("Missing Subscription_ID") !== -1 ||
+          errVal.indexOf("Missing LatestDeviceID") !== -1;
+        if (needsSubUpdate || hasStaleMissingSubErr) {
+          if (needsSubUpdate) {
+            notesSheet.getRange(r + 1, h.Subscription_ID + 1).setNumberFormat("@").setValue(cleanSubId);
+          }
+          updatedCount++;
+          if (sentVal === "Failed" && h.Reminder_Sent !== undefined) {
+            notesSheet.getRange(r + 1, h.Reminder_Sent + 1).setNumberFormat("@").setValue("No");
+          }
+          if (h.Reminder_Error !== undefined && (sentVal === "Failed" || hasStaleMissingSubErr)) {
+            notesSheet.getRange(r + 1, h.Reminder_Error + 1).setNumberFormat("@").setValue(SCHEMA_CONFIG.DEFAULT_VALUE);
+          }
+        }
       }
     }
   }
 
   return jsonResponse_({
     success: true,
-    message: "Subscription ID synced to active reminders.",
+    message: "Latest device ID synced successfully.",
     data: {
+      LatestDeviceID: cleanSubId,
       Subscription_ID: cleanSubId,
       updatedCount: updatedCount
     }
@@ -3622,6 +3717,7 @@ function checkAndSendOneSignalReminders() {
 
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName("Notes_Data");
+  var usersSheet = ss.getSheetByName("Users_Data");
   var summary = {
     ok: true,
     checked: 0,
@@ -3640,17 +3736,38 @@ function checkAndSendOneSignalReminders() {
     return summary;
   }
 
+  if (!usersSheet) {
+    var noUsersMsg = "Users_Data sheet not found — cannot resolve LatestDeviceID securely.";
+    logReminderDiagnostic_("error", noUsersMsg, summary);
+    summary.ok = false;
+    summary.errors.push(noUsersMsg);
+    return summary;
+  }
+
+  var uh = getHeaderMap_(usersSheet);
+  if (uh.User_ID === undefined || uh.LatestDeviceID === undefined) {
+    var missingUserColsMsg = "Required columns missing in Users_Data (User_ID, LatestDeviceID).";
+    logReminderDiagnostic_("error", missingUserColsMsg, summary);
+    summary.ok = false;
+    summary.errors.push(missingUserColsMsg);
+    return summary;
+  }
+
   var data = sheet.getDataRange().getValues();
   if (data.length < 2) return summary;
 
   var h = getHeaderMap_(sheet);
-  if (h.Reminder_At === undefined || h.Subscription_ID === undefined || h.Reminder_Sent === undefined) {
-    var missingColsMsg = "Required columns missing in Notes_Data (Reminder_At, Subscription_ID, Reminder_Sent).";
+  if (h.User_ID === undefined || h.Reminder_At === undefined || h.Reminder_Sent === undefined) {
+    var missingColsMsg = "Required columns missing in Notes_Data (User_ID, Reminder_At, Reminder_Sent).";
     logReminderDiagnostic_("error", missingColsMsg, summary);
     summary.ok = false;
     summary.errors.push(missingColsMsg);
     return summary;
   }
+
+  // Strictly map each userId -> ONLY their single LatestDeviceID from Users_Data.
+  // Never fall back to Notes_Data.Subscription_ID and never broadcast.
+  var userLatestDeviceMap = buildUserLatestDeviceMap_(usersSheet);
 
   var nowMs = Date.now();
   summary.nowIST = formatISTFromMillis_(nowMs);
@@ -3670,18 +3787,19 @@ function checkAndSendOneSignalReminders() {
     if (nowMs < reminderMs) continue;
 
     var noteId = h.Note_ID !== undefined ? cleanSheetString_(row[h.Note_ID]) : ("ROW_" + (i + 1));
+    var noteUserId = cleanSheetString_(row[h.User_ID]);
     var reminderIST = formatISTFromMillis_(reminderMs);
-    var subId = cleanSheetString_(row[h.Subscription_ID]);
+    var latestDeviceId = noteUserId ? sanitizeDeviceSubscriptionId_(userLatestDeviceMap[noteUserId]) : "";
 
-    if (!subId) {
-      var missingSubMsg = "Missing Subscription_ID in Google Sheet — enable notifications on your device and re-save the reminder.";
+    if (!latestDeviceId) {
+      var missingSubMsg = "Missing LatestDeviceID in Users_Data — please sign in and enable notifications on your latest device.";
       summary.missingSubId++;
-      summary.errors.push({ noteId: noteId, row: i + 1, reminderIST: reminderIST, error: missingSubMsg });
+      summary.errors.push({ noteId: noteId, userId: noteUserId, row: i + 1, reminderIST: reminderIST, error: missingSubMsg });
       if (h.Reminder_Error !== undefined) {
         sheet.getRange(i + 1, h.Reminder_Error + 1).setNumberFormat("@").setValue(missingSubMsg);
       }
       sheet.getRange(i + 1, h.Reminder_Sent + 1).setNumberFormat("@").setValue("No");
-      logReminderDiagnostic_("error", missingSubMsg, { noteId: noteId, row: i + 1, nowIST: summary.nowIST, reminderIST: reminderIST });
+      logReminderDiagnostic_("error", missingSubMsg, { noteId: noteId, userId: noteUserId, row: i + 1, nowIST: summary.nowIST, reminderIST: reminderIST });
       continue;
     }
 
@@ -3689,20 +3807,20 @@ function checkAndSendOneSignalReminders() {
       var missingKeyMsg = "Missing ONESIGNAL_REST_API_KEY in Apps Script Project Settings -> Script Properties.";
       summary.ok = false;
       summary.failed++;
-      summary.errors.push({ noteId: noteId, row: i + 1, reminderIST: reminderIST, error: missingKeyMsg });
+      summary.errors.push({ noteId: noteId, userId: noteUserId, row: i + 1, reminderIST: reminderIST, error: missingKeyMsg });
       if (h.Reminder_Error !== undefined) {
         sheet.getRange(i + 1, h.Reminder_Error + 1).setNumberFormat("@").setValue(missingKeyMsg);
       }
       // Keep Reminder_Sent as "No" so adding the Script Property allows automatic retry on next trigger run
       sheet.getRange(i + 1, h.Reminder_Sent + 1).setNumberFormat("@").setValue("No");
-      logReminderDiagnostic_("error", missingKeyMsg, { noteId: noteId, row: i + 1, nowIST: summary.nowIST, reminderIST: reminderIST });
+      logReminderDiagnostic_("error", missingKeyMsg, { noteId: noteId, userId: noteUserId, row: i + 1, nowIST: summary.nowIST, reminderIST: reminderIST });
       continue;
     }
 
     var noteTitle = (h.Title !== undefined && cleanSheetString_(row[h.Title])) || "SheetKeep Reminder";
     var noteBody = (h.Content !== undefined && cleanSheetString_(row[h.Content])) || "Aapka reminder time ho gaya hai!";
 
-    var result = sendOneSignalPush_(appId, restApiKey, subId, noteTitle, noteBody);
+    var result = sendOneSignalPush_(appId, restApiKey, latestDeviceId, noteTitle, noteBody);
     if (result.ok) {
       sheet.getRange(i + 1, h.Reminder_Sent + 1).setNumberFormat("@").setValue("Yes");
       if (h.Reminder_Error !== undefined) {
@@ -3711,9 +3829,10 @@ function checkAndSendOneSignalReminders() {
       summary.sent++;
       logReminderDiagnostic_("info", "Notification sent successfully", {
         noteId: noteId,
+        userId: noteUserId,
         row: i + 1,
         notificationId: result.notificationId,
-        subId: subId,
+        latestDeviceId: latestDeviceId,
         nowIST: summary.nowIST,
         reminderIST: reminderIST
       });
@@ -3726,16 +3845,18 @@ function checkAndSendOneSignalReminders() {
       summary.failed++;
       summary.errors.push({
         noteId: noteId,
+        userId: noteUserId,
         row: i + 1,
-        subId: subId,
+        latestDeviceId: latestDeviceId,
         statusCode: result.statusCode,
         reminderIST: reminderIST,
         error: result.error
       });
       logReminderDiagnostic_("error", "Notification FAILED", {
         noteId: noteId,
+        userId: noteUserId,
         row: i + 1,
-        subId: subId,
+        latestDeviceId: latestDeviceId,
         statusCode: result.statusCode,
         nowIST: summary.nowIST,
         reminderIST: reminderIST,
@@ -3750,7 +3871,7 @@ function checkAndSendOneSignalReminders() {
 
 function sendOneSignalPush_(appId, restApiKey, subscriptionId, heading, content) {
   var cleanKey = cleanSheetString_(restApiKey);
-  var cleanSubId = cleanSheetString_(subscriptionId);
+  var cleanSubId = sanitizeDeviceSubscriptionId_(subscriptionId);
   if (!cleanKey) {
     return {
       ok: false,
@@ -3765,11 +3886,12 @@ function sendOneSignalPush_(appId, restApiKey, subscriptionId, heading, content)
       ok: false,
       statusCode: 0,
       notificationId: "",
-      error: "Missing Subscription_ID.",
+      error: "Missing or invalid LatestDeviceID.",
       responseBody: ""
     };
   }
 
+  // Strictly single-device delivery — NEVER use included_segments or broadcast
   var url = "https://api.onesignal.com/notifications";
   var payload = {
     app_id: appId,

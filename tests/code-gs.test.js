@@ -1096,8 +1096,28 @@ test("Code.gs parses reminder times strictly in IST and preserves Subscription_I
   assert.equal(syncedRow.Subscription_ID, "sub-mobile-003");
 });
 
-test("checkAndSendOneSignalReminders uses api.onesignal.com/notifications, Script Properties key, and surfaces real errors", () => {
+test("checkAndSendOneSignalReminders uses api.onesignal.com/notifications, Script Properties key, Users_Data.LatestDeviceID, and surfaces real errors", () => {
   const gas = createGasSandbox();
+  // User A has NO LatestDeviceID yet
+  const signupNoDev = gas.callPost({
+    action: "signup",
+    fullName: "No Device User",
+    email: "nodev@example.com",
+    username: "nodev_user",
+    password: "password123",
+    pin: "1234"
+  });
+  const missingSubNote = gas.callPost({
+    action: "add",
+    userId: signupNoDev.data.userId,
+    sessionToken: signupNoDev.data.sessionToken,
+    title: "No Sub",
+    content: "Missing device ID",
+    reminderAt: "2020-01-01T10:00",
+    subscriptionId: ""
+  });
+
+  // User B has a valid LatestDeviceID saved
   const signup = gas.callPost({
     action: "signup",
     fullName: "Push User",
@@ -1108,18 +1128,7 @@ test("checkAndSendOneSignalReminders uses api.onesignal.com/notifications, Scrip
   });
   const { userId, sessionToken } = signup.data;
 
-  // Due note missing Subscription_ID
-  const missingSubNote = gas.callPost({
-    action: "add",
-    userId,
-    sessionToken,
-    title: "No Sub",
-    content: "Missing device ID",
-    reminderAt: "2020-01-01T10:00",
-    subscriptionId: ""
-  });
-
-  // Due note with valid Subscription_ID
+  // Due note with valid Subscription_ID also sets Users_Data.LatestDeviceID
   const validNote = gas.callPost({
     action: "add",
     userId,
@@ -1136,11 +1145,13 @@ test("checkAndSendOneSignalReminders uses api.onesignal.com/notifications, Scrip
   assert.equal(noKeySummary.missingSubId, 1);
   assert.equal(noKeySummary.failed, 1);
 
-  let fetched = gas.callGet({ action: "fetch", userId, sessionToken });
-  let nMissing = fetched.data.find((n) => n.Note_ID === missingSubNote.data.Note_ID);
-  let nValid = fetched.data.find((n) => n.Note_ID === validNote.data.Note_ID);
-  assert.match(nMissing.Reminder_Error, /Missing Subscription_ID/);
+  let fetchedNoDev = gas.callGet({ action: "fetch", userId: signupNoDev.data.userId, sessionToken: signupNoDev.data.sessionToken });
+  let nMissing = fetchedNoDev.data.find((n) => n.Note_ID === missingSubNote.data.Note_ID);
+  assert.match(nMissing.Reminder_Error, /Missing LatestDeviceID/);
   assert.equal(nMissing.Reminder_Sent, "No");
+
+  let fetched = gas.callGet({ action: "fetch", userId, sessionToken });
+  let nValid = fetched.data.find((n) => n.Note_ID === validNote.data.Note_ID);
   assert.match(nValid.Reminder_Error, /ONESIGNAL_REST_API_KEY/);
   assert.equal(nValid.Reminder_Sent, "No");
 
@@ -1158,9 +1169,11 @@ test("checkAndSendOneSignalReminders uses api.onesignal.com/notifications, Scrip
   const softErrSummary = gas.sandbox.checkAndSendOneSignalReminders();
   assert.equal(softErrSummary.ok, false);
   assert.equal(softErrSummary.failed, 1);
+  assert.equal(captured.length, 1); // User A was NOT sent because LatestDeviceID is missing
   assert.equal(captured[0].url, "https://api.onesignal.com/notifications");
   assert.equal(captured[0].opts.headers.Authorization, "Key test-rest-key-123");
   assert.equal(captured[0].payload.target_channel, "push");
+  assert.equal(captured[0].payload.included_segments, undefined);
   assert.deepEqual(captured[0].payload.include_subscription_ids, ["sub-valid-999"]);
 
   fetched = gas.callGet({ action: "fetch", userId, sessionToken });
@@ -1845,5 +1858,157 @@ test("upload_media persists permanent Drive IDs/URLs for image, drawing, and aud
   assert.ok(removedIds.includes(imgUp.data.fileId));
   assert.ok(removedIds.includes(drwUp.data.fileId));
 });
+
+test("OneSignal LatestDeviceID enforces strict per-user isolation and last-login single-device delivery", () => {
+  const gas = createGasSandbox();
+  gas.propsStore.set("ONESIGNAL_REST_API_KEY", "test-key-privacy-999");
+
+  gas.sandbox.ensureSchema_();
+  const usersSheet = gas.ss.getSheetByName("Users_Data");
+  const initialHeaders = usersSheet.getDataRange().getValues()[0];
+  assert.ok(initialHeaders.includes("LatestDeviceID"), "Users_Data must include LatestDeviceID column");
+
+  // Sign up User A and User B
+  const userA = gas.callPost({
+    action: "signup",
+    fullName: "Alice Privacy",
+    email: "alice.priv@example.com",
+    username: "alice_priv",
+    password: "Password1!",
+    pin: "1111",
+    subscriptionId: "alice_phone_1"
+  });
+  assert.equal(userA.success, true);
+  assert.equal(userA.data.latestDeviceId, "alice_phone_1");
+
+  const userB = gas.callPost({
+    action: "signup",
+    fullName: "Bob Privacy",
+    email: "bob.priv@example.com",
+    username: "bob_priv",
+    password: "Password1!",
+    pin: "2222",
+    subscriptionId: "bob_phone_1"
+  });
+  assert.equal(userB.success, true);
+  assert.equal(userB.data.latestDeviceId, "bob_phone_1");
+
+  const getLatestDevice = (uid) => {
+    const h = gas.sandbox.getHeaderMap_(usersSheet);
+    const rows = usersSheet.getDataRange().getValues();
+    const match = rows.find((r, i) => i > 0 && String(r[h.User_ID]).trim() === uid);
+    return match ? String(match[h.LatestDeviceID] || "").trim() : "";
+  };
+
+  assert.equal(getLatestDevice(userA.data.userId), "alice_phone_1");
+  assert.equal(getLatestDevice(userB.data.userId), "bob_phone_1");
+
+  // User A creates a due reminder while on Phone 1 (stores stale alice_phone_1 in Notes_Data.Subscription_ID)
+  const noteA = gas.callPost({
+    action: "add",
+    userId: userA.data.userId,
+    sessionToken: userA.data.sessionToken,
+    title: "Alice Private Reminder",
+    content: "Only for Alice latest device",
+    reminderAt: "2020-01-01T10:00",
+    subscriptionId: "alice_phone_1"
+  });
+  assert.equal(noteA.success, true);
+
+  // User A logs in on Phone 2 -> overwrites LatestDeviceID to alice_phone_2
+  const loginPhone2 = gas.callPost({
+    action: "login",
+    email: "alice.priv@example.com",
+    password: "Password1!",
+    latestDeviceId: "alice_phone_2"
+  });
+  assert.equal(loginPhone2.success, true);
+  assert.equal(loginPhone2.data.latestDeviceId, "alice_phone_2");
+  assert.equal(getLatestDevice(userA.data.userId), "alice_phone_2");
+
+  // Revoked Phone 1 CANNOT overwrite LatestDeviceID back via sync_subscription
+  const hijackAttempt = gas.callPost({
+    action: "sync_subscription",
+    userId: userA.data.userId,
+    sessionToken: userA.data.sessionToken,
+    subscriptionId: "alice_phone_1"
+  });
+  assert.equal(hijackAttempt.success, false);
+  assert.equal(getLatestDevice(userA.data.userId), "alice_phone_2");
+
+  // Send reminders -> MUST target ONLY alice_phone_2 (ignoring stale Notes_Data.Subscription_ID alice_phone_1),
+  // NEVER include bob_phone_1, and NEVER contain included_segments
+  const sentPayloads = [];
+  gas.setUrlFetchHandler((url, opts) => {
+    sentPayloads.push({ url, payload: JSON.parse(opts.payload) });
+    return {
+      getResponseCode: () => 200,
+      getContentText: () => JSON.stringify({ id: "notif-123", recipients: 1 })
+    };
+  });
+
+  const summary = gas.sandbox.checkAndSendOneSignalReminders();
+  assert.equal(summary.sent, 1);
+  assert.equal(sentPayloads.length, 1);
+  assert.deepEqual(sentPayloads[0].payload.include_subscription_ids, ["alice_phone_2"]);
+  assert.equal(sentPayloads[0].payload.included_segments, undefined);
+  assert.equal(sentPayloads[0].payload.filters, undefined);
+  assert.equal(sentPayloads[0].payload.headings.en, "Alice Private Reminder");
+
+  // User A logs in on Phone 3 with NO subscriptionId yet -> clears LatestDeviceID to "N/A"
+  // so old Phone 2 stops receiving reminders IMMEDIATELY
+  const loginPhone3NoSub = gas.callPost({
+    action: "login",
+    email: "alice.priv@example.com",
+    password: "Password1!",
+    subscriptionId: ""
+  });
+  assert.equal(loginPhone3NoSub.success, true);
+  assert.equal(loginPhone3NoSub.data.latestDeviceId, "");
+  assert.equal(getLatestDevice(userA.data.userId), "N/A");
+
+  // Add another due reminder with stale Subscription_ID — must STILL skip sending when LatestDeviceID is empty!
+  gas.callPost({
+    action: "reminder",
+    userId: userA.data.userId,
+    sessionToken: loginPhone3NoSub.data.sessionToken,
+    noteId: noteA.data.Note_ID,
+    reminderAt: "2020-01-01T10:15",
+    subscriptionId: ""
+  });
+  sentPayloads.length = 0;
+  const skippedSummary = gas.sandbox.checkAndSendOneSignalReminders();
+  assert.equal(skippedSummary.sent, 0);
+  assert.equal(skippedSummary.missingSubId, 1);
+  assert.equal(sentPayloads.length, 0);
+
+  // Syncing Phone 3's ID later updates LatestDeviceID cleanly
+  const syncPhone3 = gas.callPost({
+    action: "sync_subscription",
+    userId: userA.data.userId,
+    sessionToken: loginPhone3NoSub.data.sessionToken,
+    latestDeviceId: "alice_phone_3"
+  });
+  assert.equal(syncPhone3.success, true);
+  assert.equal(getLatestDevice(userA.data.userId), "alice_phone_3");
+
+  // Invalid / broadcast-like IDs are rejected
+  assert.equal(gas.sandbox.sanitizeDeviceSubscriptionId_("all"), "");
+  assert.equal(gas.sandbox.sanitizeDeviceSubscriptionId_("ALL"), "");
+  assert.equal(gas.sandbox.sanitizeDeviceSubscriptionId_("*"), "");
+  assert.equal(gas.sandbox.sanitizeDeviceSubscriptionId_("short"), "");
+  const badPush = gas.sandbox.sendOneSignalPush_("app-1", "key-1", "all", "Title", "Body");
+  assert.equal(badPush.ok, false);
+
+  // Logout clears LatestDeviceID to "N/A"
+  const logoutRes = gas.callPost({
+    action: "logout",
+    userId: userA.data.userId,
+    sessionToken: loginPhone3NoSub.data.sessionToken
+  });
+  assert.equal(logoutRes.success, true);
+  assert.equal(getLatestDevice(userA.data.userId), "N/A");
+});
+
 
 
