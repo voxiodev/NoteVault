@@ -4051,9 +4051,23 @@ function renderWorkspace() {
       const isCardReminderDue = hasReminder && isNoteReminderDue(cardReminderAt);
       const isCardReminderUrgent = hasReminder && isNoteReminderUrgent(cardReminderAt, nowMs);
       const shareRecord = !isTrash ? ownedSharesMap.get(note.Note_ID) : null;
-      const isActivelyShared = Boolean(
-        shareRecord && (shareRecord.publicEnabled || (Array.isArray(shareRecord.collaborators) && shareRecord.collaborators.length > 0))
-      );
+      const shareSummary =
+        window.SheetKeepUtils && typeof window.SheetKeepUtils.getNoteShareSummary === "function"
+          ? window.SheetKeepUtils.getNoteShareSummary(shareRecord)
+          : {
+              isShared: Boolean(
+                shareRecord &&
+                  (shareRecord.publicEnabled ||
+                    (Array.isArray(shareRecord.collaborators) && shareRecord.collaborators.length > 0))
+              ),
+              hasPublicLink: Boolean(shareRecord && shareRecord.publicEnabled),
+              collaboratorCount:
+                shareRecord && Array.isArray(shareRecord.collaborators)
+                  ? shareRecord.collaborators.length
+                  : 0,
+              label: "Shared note"
+            };
+      const isActivelyShared = shareSummary.isShared;
       const cardMeta = getNoteMeta(note.Note_ID);
       const cardBgKey = getNoteBackgroundKey(note, cardMeta);
       const cardBgTheme =
@@ -4099,7 +4113,7 @@ function renderWorkspace() {
         getCleanReminderError(note),
         String(note.Reminder_Sent || ""),
         note.Subscription_ID && String(note.Subscription_ID).toUpperCase() !== "N/A" ? "1" : "0",
-        isActivelyShared ? "1" : "0",
+        isActivelyShared ? "1|" + shareSummary.label : "0",
         thumbSig,
         showDragHandle ? "1" : "0",
         lightModeFlag,
@@ -4117,6 +4131,7 @@ function renderWorkspace() {
       card.dataset.reminder = hasReminder ? "true" : "false";
       card.dataset.reminderUrgent = isCardReminderUrgent ? "true" : "false";
       card.dataset.reminderDue = isCardReminderDue ? "true" : "false";
+      card.dataset.shared = isActivelyShared ? "true" : "false";
       if (cardBgTheme && cardBgTheme.key !== "none" && cardBgTheme.url) {
         const isLightCardBg = cardBgTheme.isLightSurface !== false;
         card.dataset.cardBgSurface = isLightCardBg ? "light" : "dark";
@@ -4229,7 +4244,24 @@ function renderWorkspace() {
 
       if (!isTrash) {
         const headerControls = document.createElement("div");
-        headerControls.className = "flex items-center gap-0 sm:gap-0.5 shrink-0 -mr-1 -mt-0.5";
+        headerControls.className = "flex items-center gap-0.5 sm:gap-1 shrink-0 -mr-1 -mt-0.5";
+
+        if (isActivelyShared) {
+          const shareBtn = document.createElement("button");
+          shareBtn.type = "button";
+          shareBtn.dataset.sharedIndicator = "true";
+          shareBtn.className =
+            "note-shared-indicator inline-flex items-center justify-center rounded-md p-1 transition-colors shrink-0";
+          shareBtn.title = shareSummary.label || "Shared note";
+          shareBtn.setAttribute("aria-label", (shareSummary.label || "Shared note") + " — open sharing settings");
+          shareBtn.innerHTML =
+            '<svg class="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>';
+          shareBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            openShareModal(note);
+          });
+          headerControls.appendChild(shareBtn);
+        }
 
         if (!query && !hasTagFilter && visible.length > 1) {
           const handle = document.createElement("span");
@@ -4767,10 +4799,10 @@ function renderShareModalState() {
   }
   if (publicDesc) {
     publicDesc.textContent = !enabled
-      ? "Restricted — only invited people can open"
+      ? "Off — previous public links are invalid"
       : perm === "edit"
-        ? "Anyone with this link can edit"
-        : "Anyone with this link can view";
+        ? "Active — anyone with this link can edit"
+        : "Active — anyone with this link can view";
   }
   if (publicControls) {
     publicControls.classList.toggle("hidden", !enabled);
@@ -4931,7 +4963,9 @@ async function saveShareSettingsUpdate(patch, toastTitle, toastMessage) {
     patch && patch.publicPermission ? (patch.publicPermission === "edit" ? "edit" : "view") : (prevData.publicPermission || "view");
   const rotateToken = Boolean(patch && patch.rotateToken);
   let nextToken = prevData.publicToken || "";
-  if (nextEnabled && (!nextToken || rotateToken)) {
+  if (!nextEnabled) {
+    nextToken = "";
+  } else if (!nextToken || rotateToken) {
     nextToken = generateShareTokenClient();
   }
 
@@ -5086,7 +5120,7 @@ async function openPublicShareScreen(token) {
     if (loadingBox) loadingBox.classList.add("hidden");
     if (!res || !res.success || !res.data) {
       const desc = document.getElementById("shared-error-desc");
-      if (desc) desc.textContent = (res && res.message) || "This shared link is no longer active or could not be found.";
+      if (desc) desc.textContent = (res && res.message) || "This note link is invalid or has been turned off by the owner.";
       if (errorBox) errorBox.classList.remove("hidden");
       return;
     }
@@ -10579,8 +10613,10 @@ if (sharePublicToggle) {
     const currentPerm = (shareModalData && shareModalData.publicPermission) || "view";
     saveShareSettingsUpdate(
       { publicEnabled: nextEnabled, publicPermission: currentPerm },
-      nextEnabled ? "Public Link Enabled" : "Public Link Turned Off",
-      nextEnabled ? "Anyone with the link can now access this note." : "Public link access has been disabled."
+      nextEnabled ? "Public Link Active" : "Public Link Invalidated",
+      nextEnabled
+        ? "This note link is now active."
+        : "The previous link is now invalid. Turning this back on will generate a new link."
     );
   });
 }
@@ -10645,7 +10681,7 @@ if (shareResetLinkBtn) {
 const sharePreviewLink = document.getElementById("share-open-preview-link");
 if (sharePreviewLink) {
   sharePreviewLink.addEventListener("click", (e) => {
-    const token = shareModalData && shareModalData.publicToken;
+    const token = shareModalData && shareModalData.publicEnabled ? shareModalData.publicToken : "";
     if (!token) {
       e.preventDefault();
       return;

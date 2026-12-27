@@ -1886,6 +1886,34 @@ html.light-mode .note-card[data-card-bg-surface="light"] .drag-handle {
   color: rgba(22, 29, 43, 0.56) !important;
 }
 
+.note-shared-indicator {
+  color: #a5b4fc;
+}
+
+.note-shared-indicator:hover {
+  background-color: rgba(99, 102, 241, 0.2);
+  color: #c7d2fe;
+}
+
+html.light-mode .note-shared-indicator {
+  color: #4f46e5;
+}
+
+html.light-mode .note-shared-indicator:hover {
+  background-color: rgba(79, 70, 229, 0.12);
+  color: #3730a3;
+}
+
+.note-card[data-card-bg-surface="light"] .note-shared-indicator,
+html.light-mode .note-card[data-card-bg-surface="light"] .note-shared-indicator {
+  color: #3730a3 !important;
+}
+
+.note-card[data-card-bg-surface="light"] .note-shared-indicator:hover,
+html.light-mode .note-card[data-card-bg-surface="light"] .note-shared-indicator:hover {
+  background-color: rgba(55, 48, 163, 0.12) !important;
+}
+
 .note-card[data-card-bg-surface="light"] .note-card-foot,
 html.light-mode .note-card[data-card-bg-surface="light"] .note-card-foot {
   border-top-color: rgba(15, 23, 42, 0.14) !important;
@@ -1925,6 +1953,16 @@ html.light-mode .note-card[data-card-bg-surface="dark"] .note-body-formatted {
 .note-card[data-card-bg-surface="dark"] .drag-handle,
 html.light-mode .note-card[data-card-bg-surface="dark"] .drag-handle {
   color: rgba(248, 250, 252, 0.72) !important;
+}
+
+.note-card[data-card-bg-surface="dark"] .note-shared-indicator,
+html.light-mode .note-card[data-card-bg-surface="dark"] .note-shared-indicator {
+  color: #c7d2fe !important;
+}
+
+.note-card[data-card-bg-surface="dark"] .note-shared-indicator:hover,
+html.light-mode .note-card[data-card-bg-surface="dark"] .note-shared-indicator:hover {
+  background-color: rgba(255, 255, 255, 0.16) !important;
 }
 
 .note-card[data-card-bg-surface="dark"] .note-card-foot,

@@ -3987,7 +3987,7 @@ function formatShareRecord_(ss, rowData, sh, liveNoteMatch, collaborators) {
   var ownerId = String(rowData[sh.Owner_ID] || "").trim();
   var publicEnabled = normalizePinned_(rowData[sh.Public_Enabled]);
   var publicPermission = normalizeSharePermission_(rowData[sh.Public_Permission]);
-  var publicToken = cleanSheetText_(rowData[sh.Public_Token], "").trim();
+  var publicToken = publicEnabled ? cleanSheetText_(rowData[sh.Public_Token], "").trim() : "";
   var versionNum = parseInt(rowData[sh.Version], 10);
   var noteObj = liveNoteMatch && liveNoteMatch.note
     ? liveNoteMatch.note
@@ -4134,7 +4134,9 @@ function upsertShareRowForNote_(ss, auth, noteId, params) {
   var rotateToken = normalizePinned_(params.rotateToken);
   var nextToken = curToken;
 
-  if (nextEnabled && (!nextToken || rotateToken)) {
+  if (!nextEnabled) {
+    nextToken = "";
+  } else if (!nextToken || rotateToken) {
     var requestedTok = normalizeShareTokenInput_(params.publicToken);
     if (requestedTok && (!rotateToken || requestedTok !== curToken) && !isShareTokenInUse_(ss, requestedTok, noteId)) {
       nextToken = requestedTok;
@@ -4182,7 +4184,7 @@ function handleGetPublicShare_(params) {
     var ss = ensureSchema_();
     var token = String(params.token || "").trim();
     if (!token || token === SCHEMA_CONFIG.DEFAULT_VALUE) {
-      return jsonResponse_({ success: false, message: "This shared link is no longer active or could not be found." });
+      return jsonResponse_({ success: false, code: "LINK_INVALID", message: "This note link is invalid or has been turned off by the owner." });
     }
 
     var shareSheet = ss.getSheetByName("Shared_Notes");
@@ -4199,7 +4201,7 @@ function handleGetPublicShare_(params) {
         var liveMatch = findNoteByIdAndOwner_(ss, noteId, ownerId);
 
         if (liveMatch && liveMatch.status === "Trashed") {
-          return jsonResponse_({ success: false, message: "This shared link is no longer active or could not be found." });
+          return jsonResponse_({ success: false, code: "LINK_INVALID", message: "This note link is invalid or has been turned off by the owner." });
         }
 
         var noteObj = liveMatch && liveMatch.note
@@ -4223,7 +4225,8 @@ function handleGetPublicShare_(params) {
 
     return jsonResponse_({
       success: false,
-      message: "This shared link is no longer active or could not be found."
+      code: "LINK_INVALID",
+      message: "This note link is invalid or has been turned off by the owner."
     });
   } finally {
     if (lockAcquired) {
@@ -4564,7 +4567,7 @@ function handleEditPublicShare_(params) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var token = String(params.token || "").trim();
   if (!token || token === SCHEMA_CONFIG.DEFAULT_VALUE) {
-    return jsonResponse_({ success: false, message: "This shared link is no longer active or could not be found." });
+    return jsonResponse_({ success: false, code: "LINK_INVALID", message: "This note link is invalid or has been turned off by the owner." });
   }
 
   var title = String(params.title || "").trim();
@@ -4592,7 +4595,7 @@ function handleEditPublicShare_(params) {
     var ownerId = String(sData[r][sh.Owner_ID] || "").trim();
     var liveMatch = findNoteByIdAndOwner_(ss, noteId, ownerId);
     if (liveMatch && liveMatch.status === "Trashed") {
-      return jsonResponse_({ success: false, message: "This shared link is no longer active or could not be found." });
+      return jsonResponse_({ success: false, code: "LINK_INVALID", message: "This note link is invalid or has been turned off by the owner." });
     }
 
     var finalTitle = title || "Untitled Note";
@@ -4639,7 +4642,7 @@ function handleEditPublicShare_(params) {
     });
   }
 
-  return jsonResponse_({ success: false, message: "This shared link is no longer active or could not be found." });
+  return jsonResponse_({ success: false, code: "LINK_INVALID", message: "This note link is invalid or has been turned off by the owner." });
 }
 
 function handleEditCollaboratorNote_(params) {

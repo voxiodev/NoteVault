@@ -49,7 +49,8 @@ const {
   isValidEmailAddress,
   shouldRequireProfileEmailOtp,
   isCompleteSixDigitOtp,
-  matchesSignedInIdentifier
+  matchesSignedInIdentifier,
+  getNoteShareSummary
 } = require("../js/workspace-utils.js");
 
 test("formatStorageBytes formats bytes, KB, and MB cleanly", () => {
@@ -997,6 +998,36 @@ test("profile email OTP triggers only when email actually changes and validates 
   assert.equal(matchesSignedInIdentifier(mockSession, "@Alice_NV"), true);
   assert.equal(matchesSignedInIdentifier(mockSession, "other@notevault.app"), false);
   assert.equal(matchesSignedInIdentifier(mockSession, ""), false);
+});
+
+test("getNoteShareSummary flags a note as shared when either collaborator or public link is active", () => {
+  assert.equal(getNoteShareSummary(null).isShared, false);
+  assert.equal(getNoteShareSummary({ publicEnabled: false, collaborators: [] }).isShared, false);
+
+  const collabOnly = getNoteShareSummary({
+    publicEnabled: false,
+    collaborators: [{ email: "friend@notevault.app", permission: "view" }]
+  });
+  assert.equal(collabOnly.isShared, true);
+  assert.equal(collabOnly.collaboratorCount, 1);
+  assert.equal(collabOnly.hasPublicLink, false);
+  assert.match(collabOnly.label, /1 person/i);
+
+  const linkOnly = getNoteShareSummary({
+    publicEnabled: true,
+    collaborators: []
+  });
+  assert.equal(linkOnly.isShared, true);
+  assert.equal(linkOnly.hasPublicLink, true);
+  assert.match(linkOnly.label, /public link/i);
+
+  const both = getNoteShareSummary({
+    publicEnabled: true,
+    collaborators: [{ email: "a@nv.app" }, { email: "b@nv.app" }]
+  });
+  assert.equal(both.isShared, true);
+  assert.equal(both.collaboratorCount, 2);
+  assert.match(both.label, /2 collaborators.*public link/i);
 });
 
 

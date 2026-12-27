@@ -1516,6 +1516,38 @@
     return false;
   }
 
+  function getNoteShareSummary(shareRecord) {
+    if (!shareRecord || typeof shareRecord !== "object") {
+      return { isShared: false, hasPublicLink: false, collaboratorCount: 0, label: "" };
+    }
+    const hasPublicLink = Boolean(shareRecord.publicEnabled);
+    const collaboratorCount = Array.isArray(shareRecord.collaborators)
+      ? shareRecord.collaborators.filter(Boolean).length
+      : 0;
+    const isShared = hasPublicLink || collaboratorCount > 0;
+    let label = "";
+    if (hasPublicLink && collaboratorCount > 0) {
+      label =
+        "Shared with " +
+        collaboratorCount +
+        (collaboratorCount === 1 ? " collaborator" : " collaborators") +
+        " & public link";
+    } else if (hasPublicLink) {
+      label = "Shared via public link";
+    } else if (collaboratorCount > 0) {
+      label =
+        "Shared with " +
+        collaboratorCount +
+        (collaboratorCount === 1 ? " person" : " people");
+    }
+    return {
+      isShared: isShared,
+      hasPublicLink: hasPublicLink,
+      collaboratorCount: collaboratorCount,
+      label: label
+    };
+  }
+
   return {
     DEFAULT_STORAGE_QUOTA_BYTES: DEFAULT_STORAGE_QUOTA_BYTES,
     TRASH_RETENTION_DAYS: TRASH_RETENTION_DAYS,
@@ -1591,6 +1623,7 @@
     isValidEmailAddress: isValidEmailAddress,
     shouldRequireProfileEmailOtp: shouldRequireProfileEmailOtp,
     isCompleteSixDigitOtp: isCompleteSixDigitOtp,
-    matchesSignedInIdentifier: matchesSignedInIdentifier
+    matchesSignedInIdentifier: matchesSignedInIdentifier,
+    getNoteShareSummary: getNoteShareSummary
   };
 });

@@ -405,7 +405,7 @@ test("Code.gs end-to-end sharing: public link toggle, view/edit, anonymous ?shar
   assert.equal(bobEdit.success, true);
   assert.equal(bobEdit.data.lastEditedBy, "Bob Collaborator");
 
-  // 8. Turning OFF public access disables ?share= lookup immediately
+  // 8. Turning OFF public access clears the token and permanently invalidates the old ?share= link
   const disablePub = gas.callPost({
     action: "update_share",
     userId: owner.userId,
@@ -415,25 +415,32 @@ test("Code.gs end-to-end sharing: public link toggle, view/edit, anonymous ?shar
   });
   assert.equal(disablePub.success, true);
   assert.equal(disablePub.data.publicEnabled, false);
+  assert.equal(disablePub.data.publicToken, "");
 
   const disabledLookup = gas.callGet({
     action: "get_public_share",
     token: "client_share_token_1234567890"
   });
   assert.equal(disabledLookup.success, false);
+  assert.equal(disabledLookup.code, "LINK_INVALID");
 
-  // 9. Re-enable & rotate token, then trash hides share, permanent delete cleans up
-  const rotateRes = gas.callPost({
+  // 9. Re-enabling generates a fresh token; the old token stays permanently invalid
+  const reenableRes = gas.callPost({
     action: "update_share",
     userId: owner.userId,
     sessionToken: owner.sessionToken,
     noteId,
-    publicEnabled: "true",
-    rotateToken: "true"
+    publicEnabled: "true"
   });
-  assert.equal(rotateRes.success, true);
-  assert.notEqual(rotateRes.data.publicToken, "client_share_token_1234567890");
-  const newToken = rotateRes.data.publicToken;
+  assert.equal(reenableRes.success, true);
+  assert.ok(reenableRes.data.publicToken);
+  assert.notEqual(reenableRes.data.publicToken, "client_share_token_1234567890");
+  assert.equal(
+    gas.callGet({ action: "get_public_share", token: "client_share_token_1234567890" }).success,
+    false
+  );
+  const newToken = reenableRes.data.publicToken;
+  assert.equal(gas.callGet({ action: "get_public_share", token: newToken }).success, true);
 
   gas.callPost({ action: "trash", userId: owner.userId, sessionToken: owner.sessionToken, noteId });
   const trashedLookup = gas.callGet({ action: "get_public_share", token: newToken });
