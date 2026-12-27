@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>NoteVault — Multi-User Notes</title>
+  <title>NoteVault</title>
+  <meta name="application-name" content="NoteVault" />
   <meta name="description" content="Fast, private multi-user notes workspace with offline access and seamless sharing." />
   <meta property="og:title" content="NoteVault" />
   <meta property="og:description" content="Fast, private multi-user notes workspace with offline access and seamless sharing." />
@@ -14,7 +15,7 @@
   <meta name="apple-mobile-web-app-title" content="NoteVault" />
   <meta name="format-detection" content="telephone=no" />
   <meta name="msapplication-TileColor" content="#0B0F17" />
-  <link rel="manifest" href="./manifest.json" />
+  <link rel="manifest" href="./manifest.json?v=130" />
   <link rel="icon" type="image/svg+xml" href="./icons/notevault-icon.svg?v=124" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=124" />
   <link rel="icon" type="image/png" sizes="512x512" href="./icons/icon-512.png?v=124" />
@@ -45,9 +46,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/tailwind.css?v=129" />
+  <link rel="stylesheet" href="./css/tailwind.css?v=130" />
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=129" />
+  <link rel="stylesheet" href="./css/style.css?v=130" />
   <!-- OneSignal Web Push Notifications (v16 SDK) -->
   <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
   <script>
@@ -191,13 +192,13 @@
         </button>
 
         <!-- PWA Install App Button (Hidden on logout page and auto-hidden inside standalone app) -->
-        <button id="pwa-install-btn" type="button" aria-label="Install NoteVault App" title="Install NoteVault App" class="hidden items-center justify-center gap-1.5 rounded-xl border border-white/[0.12] bg-[#182034]/90 px-2 sm:px-3 py-1.5 text-[11.5px] font-semibold text-slate-100 hover:bg-[#212B45] hover:border-white/20 transition-colors whitespace-nowrap shrink-0 min-h-[32px] min-w-[32px] sm:min-h-[34px]">
+        <button id="pwa-install-btn" type="button" aria-label="Install NoteVault" title="Install NoteVault" class="hidden items-center justify-center gap-1.5 rounded-xl border border-white/[0.12] bg-[#182034]/90 px-2 sm:px-3 py-1.5 text-[11.5px] font-semibold text-slate-100 hover:bg-[#212B45] hover:border-white/20 transition-colors whitespace-nowrap shrink-0 min-h-[32px] min-w-[32px] sm:min-h-[34px]">
           <svg class="h-3.5 w-3.5 shrink-0 text-indigo-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
             <polyline points="7 10 12 15 17 10"/>
             <line x1="12" y1="15" x2="12" y2="3"/>
           </svg>
-          <span class="hidden sm:inline">Install App</span>
+          <span class="hidden sm:inline">Install NoteVault</span>
           <span class="hidden min-[440px]:inline sm:hidden">Install</span>
         </button>
       </div>
@@ -1304,7 +1305,7 @@
                   <span class="text-sm font-medium text-slate-100 truncate">App Download</span>
                 </span>
                 <button type="button" id="profile-install-btn" class="profile-chip-btn inline-flex items-center justify-center rounded-lg border border-white/[0.12] bg-[#182034] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-[#212B45] hover:text-white transition-colors whitespace-nowrap shrink-0 min-h-[34px]">
-                  Install App
+                  Install NoteVault
                 </button>
               </div>
 
@@ -2299,7 +2300,10 @@
   <div id="install-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="install-modal-title">
     <div class="w-full max-w-md max-h-[90dvh] overflow-y-auto my-auto rounded-2xl bg-[#151B2B] border border-white/[0.12] p-6 shadow-2xl shadow-black/60">
       <div class="flex items-start justify-between gap-4">
-        <h3 id="install-modal-title" class="font-display text-lg font-bold text-white">Install NoteVault</h3>
+        <div class="flex items-center gap-3">
+          <img src="./icons/icon-192.png?v=124" alt="NoteVault app icon" class="h-10 w-10 rounded-xl shadow-sm shrink-0" />
+          <h3 id="install-modal-title" class="font-display text-lg font-bold text-white">Install NoteVault</h3>
+        </div>
         <button type="button" id="install-modal-close" aria-label="Close install instructions" class="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white min-h-[40px] min-w-[40px] flex items-center justify-center">
           <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
         </button>
@@ -2438,12 +2442,12 @@
   <!-- Top-Right Floating Notification Center -->
   <div id="notification-center" aria-label="Notifications" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-[70] flex flex-col items-end gap-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:max-w-[360px] pointer-events-none"></div>
 
-  <script src="./js/auth-session.js?v=129"></script>
-  <script src="./js/pwa.js?v=129"></script>
-  <script src="./js/workspace-utils.js?v=129"></script>
-  <script src="./js/note-backgrounds.js?v=129"></script>
-  <script type="module" src="./js/drive-upload.js?v=129"></script>
-  <script src="./js/script.js?v=129"></script>
+  <script src="./js/auth-session.js?v=130"></script>
+  <script src="./js/pwa.js?v=130"></script>
+  <script src="./js/workspace-utils.js?v=130"></script>
+  <script src="./js/note-backgrounds.js?v=130"></script>
+  <script type="module" src="./js/drive-upload.js?v=130"></script>
+  <script src="./js/script.js?v=130"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {

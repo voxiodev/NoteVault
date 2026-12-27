@@ -151,3 +151,14 @@ test("buildManifestConfig and manifest.json satisfy WebAPK and GitHub Pages subd
     );
   }
 });
+
+test("index.html PWA metadata and install UI advertise NoteVault consistently", () => {
+  const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+  assert.match(html, /<title>NoteVault<\/title>/);
+  assert.match(html, /<meta\s+name="application-name"\s+content="NoteVault"\s*\/>/);
+  assert.match(html, /<meta\s+name="apple-mobile-web-app-title"\s+content="NoteVault"\s*\/>/);
+  assert.match(html, /<link\s+rel="manifest"\s+href="\.\/manifest\.json\?v=\d+"\s*\/>/);
+  assert.match(html, /id="pwa-install-btn"[^>]*aria-label="Install NoteVault"/);
+  assert.match(html, /id="install-modal-title"[^>]*>Install NoteVault</);
+});
+

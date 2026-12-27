@@ -427,7 +427,7 @@
             syncVisibility();
           }
         } catch (_) {
-          onNotify("error", "Install Interrupted", "Please try tapping Install App again.");
+          onNotify("error", "Install Interrupted", "Please try tapping Install NoteVault again.");
         }
         return;
       }
@@ -441,7 +441,7 @@
         onNotify(
           "info",
           "Install Ready",
-          "Tap Chrome's Install App option or try again once the install prompt is ready."
+          "Tap Chrome's \"Install NoteVault\" option or try again once the install prompt is ready."
         );
         return;
       }

@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v129";
+const CACHE_VERSION = "v130";
 const SHELL_CACHE = `sheetkeep-shell-${CACHE_VERSION}`;
 const STATIC_CACHE = `sheetkeep-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `sheetkeep-runtime-${CACHE_VERSION}`;
@@ -7,15 +7,15 @@ const ACTIVE_CACHES = [SHELL_CACHE, STATIC_CACHE, RUNTIME_CACHE];
 const RELATIVE_SHELL_ASSETS = [
   "./",
   "./index.html",
-  "./manifest.json",
-  "./css/tailwind.css?v=129",
-  "./css/style.css?v=129",
-  "./js/auth-session.js?v=129",
-  "./js/pwa.js?v=129",
-  "./js/workspace-utils.js?v=129",
-  "./js/note-backgrounds.js?v=129",
-  "./js/drive-upload.js?v=129",
-  "./js/script.js?v=129",
+  "./manifest.json?v=130",
+  "./css/tailwind.css?v=130",
+  "./css/style.css?v=130",
+  "./js/auth-session.js?v=130",
+  "./js/pwa.js?v=130",
+  "./js/workspace-utils.js?v=130",
+  "./js/note-backgrounds.js?v=130",
+  "./js/drive-upload.js?v=130",
+  "./js/script.js?v=130",
   "./apple-touch-icon.png",
   "./icons/notevault-icon.svg",
   "./icons/icon-192.png",
@@ -94,7 +94,8 @@ function isStaticAssetRequest(request, url) {
       url.pathname.endsWith("/sw.js") ||
       url.pathname.endsWith("/service-worker.js") ||
       url.pathname.endsWith("/OneSignalSDKWorker.js") ||
-      url.pathname.endsWith("/OneSignalSDKUpdaterWorker.js")
+      url.pathname.endsWith("/OneSignalSDKUpdaterWorker.js") ||
+      url.pathname.endsWith("/manifest.json")
     ) {
       return false;
     }
@@ -241,13 +242,21 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 2. Network-First for local /api/* calls (never cache sensitive no-store payloads)
+  // 2. Network-First for manifest.json so PWA name and icons stay fresh
+  if (url.origin === self.location.origin && url.pathname.endsWith("/manifest.json")) {
+    event.respondWith(
+      networkFirst(request, SHELL_CACHE, resolveScopeAsset("./manifest.json?v=130"), true)
+    );
+    return;
+  }
+
+  // 3. Network-First for local /api/* calls (never cache sensitive no-store payloads)
   if (isLocalApiRequest(url)) {
     event.respondWith(networkFirst(request, RUNTIME_CACHE, null, false));
     return;
   }
 
-  // 3. Stale-While-Revalidate for static assets
+  // 4. Stale-While-Revalidate for static assets
   if (isStaticAssetRequest(request, url)) {
     event.respondWith(staleWhileRevalidate(request, STATIC_CACHE, event));
   }
