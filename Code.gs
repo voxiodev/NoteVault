@@ -14,7 +14,7 @@
  *    losing valid rows, and backfills "N/A" when new columns (such as Theme)
  *    are added later.
  * 3. Dynamic Header Mapping: Columns are ALWAYS resolved by header name.
- * 4. Security: SHA-256 hex hashing for Passwords & 4-digit PINs, UUID Session
+ * 4. Security: SHA-256 hex hashing for Passwords, UUID Session
  *    Tokens validated with User_ID on every request, strict row ownership.
  * 5. Concurrency Safety: LockService.getScriptLock().waitLock(15000) in
  *    try...finally on every write/update/delete operation.
@@ -39,6 +39,7 @@ var SCHEMA_CONFIG = {
   ALLOWED_COLORS: ["white", "red", "orange", "yellow", "green", "blue", "indigo", "violet", "coral", "mint", "sky", "lavender", "peach"],
   ALLOWED_BACKGROUNDS: ["none", "sunset_arch", "beach", "groceries", "notes_pencil", "forest", "aurora_gradient"],
   ALLOWED_THEMES: ["dark", "light"],
+  DEPRECATED_COLUMNS: ["pin", "pin_hash", "security_pin", "recovery_pin"],
   SHEETS: {
     Users_Data: [
       "User_ID",
@@ -46,7 +47,6 @@ var SCHEMA_CONFIG = {
       "Email",
       "Username",
       "Password_Hash",
-      "PIN_Hash",
       "Session_Token",
       "Created_At",
       "Theme",
@@ -250,8 +250,6 @@ function doPost(e) {
         return handleSignup_(params);
       case "login":
         return handleLogin_(params);
-      case "reset_password":
-        return handleResetPassword_(params);
       case "send_signup_otp":
         return handleSendSignupOtp_(params);
       case "verify_signup_otp":
@@ -270,8 +268,6 @@ function doPost(e) {
         return handleSetTheme_(params);
       case "update_profile":
         return handleUpdateProfile_(params);
-      case "update_pin":
-        return handleUpdatePin_(params);
       case "update_password":
         return handleUpdatePassword_(params);
       case "upload_image":
@@ -341,9 +337,135 @@ function doPost(e) {
  * 2. AUTO-HEALING SCHEMA ENGINE & DYNAMIC HEADER MAPPER
  * ========================================================================== */
 
-function ensureSchema_() {
+function getSchemaFingerprint_() {
+  var sheetNames = Object.keys(SCHEMA_CONFIG.SHEETS);
+  var parts = [];
+  for (var i = 0; i < sheetNames.length; i++) {
+    var name = sheetNames[i];
+    parts.push(name + ":" + SCHEMA_CONFIG.SHEETS[name].join(","));
+  }
+  return parts.join("|");
+}
+
+function isDeprecatedColumnName_(headerName) {
+  var normalized = String(headerName || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (!normalized) return false;
+  var list = SCHEMA_CONFIG.DEPRECATED_COLUMNS || [];
+  return list.indexOf(normalized) !== -1;
+}
+
+function deleteUnusedColumnsFromSheet_(sheet, allowedHeaders, removeUnknownHeaders) {
+  if (!sheet) return [];
+  var lastCol = sheet.getLastColumn();
+  var lastRow = sheet.getLastRow();
+  if (lastCol === 0 || lastRow === 0) return [];
+
+  var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  var allowedLookup = {};
+  if (Array.isArray(allowedHeaders)) {
+    for (var i = 0; i < allowedHeaders.length; i++) {
+      allowedLookup[String(allowedHeaders[i]).trim().toLowerCase()] = true;
+    }
+  }
+
+  var removed = [];
+  // Iterate right-to-left so earlier column indices never shift while deleting
+  for (var colIdx = headers.length; colIdx >= 1; colIdx--) {
+    var rawHeader = String(headers[colIdx - 1] || "").trim();
+    if (!rawHeader) continue;
+    var lowerHeader = rawHeader.toLowerCase();
+    var isDeprecated = isDeprecatedColumnName_(rawHeader);
+    var isUnknown = removeUnknownHeaders && Array.isArray(allowedHeaders) && !allowedLookup[lowerHeader];
+    if ((isDeprecated || isUnknown) && sheet.getLastColumn() > 1) {
+      sheet.deleteColumn(colIdx);
+      removed.push(rawHeader);
+    }
+  }
+  return removed;
+}
+
+/**
+ * One-time & manual cleanup utility (run from Apps Script Editor -> cleanupUnusedColumns):
+ * Checks Row 1 headers across sheets and permanently deletes 'Pin', 'PIN_Hash',
+ * and any columns removed from active SCHEMA_CONFIG without harming valid data.
+ */
+function cleanupUnusedColumns() {
+  var lock = LockService.getScriptLock();
+  var lockAcquired = false;
+  try {
+    lock.waitLock(SCHEMA_CONFIG.LOCK_TIMEOUT_MS);
+    lockAcquired = true;
+
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var removedBySheet = {};
+    var sheetNames = Object.keys(SCHEMA_CONFIG.SHEETS);
+
+    for (var s = 0; s < sheetNames.length; s++) {
+      var sheetName = sheetNames[s];
+      var sheet = ss.getSheetByName(sheetName);
+      if (!sheet) continue;
+      var removed = deleteUnusedColumnsFromSheet_(sheet, SCHEMA_CONFIG.SHEETS[sheetName], true);
+      if (removed.length > 0) {
+        removedBySheet[sheetName] = removed;
+      }
+    }
+
+    if (typeof ss.getSheets === "function") {
+      var allSheets = ss.getSheets();
+      for (var k = 0; k < allSheets.length; k++) {
+        var extraSheet = allSheets[k];
+        var extraName = extraSheet.getName();
+        if (SCHEMA_CONFIG.SHEETS[extraName]) continue;
+        var extraRemoved = deleteUnusedColumnsFromSheet_(extraSheet, null, false);
+        if (extraRemoved.length > 0) {
+          removedBySheet[extraName] = extraRemoved;
+        }
+      }
+    }
+
+    ensureSchema_(true);
+    if (typeof SpreadsheetApp.flush === "function") {
+      SpreadsheetApp.flush();
+    }
+
+    return {
+      success: true,
+      removedBySheet: removedBySheet,
+      schemaFingerprint: getSchemaFingerprint_()
+    };
+  } finally {
+    if (lockAcquired) {
+      try {
+        lock.releaseLock();
+      } catch (e) {}
+    }
+  }
+}
+
+/**
+ * Runs a full schema sync against active SCHEMA_CONFIG (adds missing active columns
+ * and permanently removes any unused/deprecated columns from previous deployments).
+ */
+function autoSyncSchema() {
+  return ensureSchema_(true);
+}
+
+function ensureSchema_(forceAutoPrune) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheetNames = Object.keys(SCHEMA_CONFIG.SHEETS);
+  var currentFingerprint = getSchemaFingerprint_();
+  var props = null;
+  var schemaChanged = Boolean(forceAutoPrune);
+
+  try {
+    if (typeof PropertiesService !== "undefined" && PropertiesService.getScriptProperties) {
+      props = PropertiesService.getScriptProperties();
+      var prevFingerprint = props.getProperty("NOTEVAULT_SCHEMA_FINGERPRINT");
+      if (prevFingerprint !== currentFingerprint) {
+        schemaChanged = true;
+      }
+    }
+  } catch (propErr) {}
 
   for (var s = 0; s < sheetNames.length; s++) {
     var sheetName = sheetNames[s];
@@ -385,6 +507,19 @@ function ensureSchema_() {
       trimmedRow1 = requiredHeaders.slice();
     }
 
+    // Auto-sync: always remove explicitly deprecated columns (e.g. Pin, PIN_Hash)
+    // and remove any fields dropped from SCHEMA_CONFIG when a new deployment changes schema.
+    var deletedCols = deleteUnusedColumnsFromSheet_(sheet, requiredHeaders, schemaChanged);
+    if (deletedCols.length > 0) {
+      lastRow = sheet.getLastRow();
+      lastCol = sheet.getLastColumn();
+      trimmedRow1 = lastCol > 0
+        ? sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (cell) {
+            return String(cell || "").trim();
+          })
+        : [];
+    }
+
     var newlyAddedColIndices = [];
     for (var i = 0; i < requiredHeaders.length; i++) {
       var colName = requiredHeaders[i];
@@ -416,6 +551,13 @@ function ensureSchema_() {
       }
     }
   }
+
+  if (props && schemaChanged) {
+    try {
+      props.setProperty("NOTEVAULT_SCHEMA_FINGERPRINT", currentFingerprint);
+    } catch (saveErr) {}
+  }
+
   return ss;
 }
 
@@ -898,7 +1040,6 @@ function handleSignup_(params) {
   var email = String(params.email || "").trim().toLowerCase();
   var username = normalizeUsername_(params.username);
   var password = String(params.password || "");
-  var pin = String(params.pin || "").trim();
   var isQuickSignup = String(params.quickSignup || "").trim().toLowerCase() === "true";
   var theme = normalizeTheme_(params.theme);
 
@@ -924,12 +1065,6 @@ function handleSignup_(params) {
   }
   if (password.length < 6) {
     return jsonResponse_({ success: false, message: "Password must be at least 6 characters." });
-  }
-  if (!isQuickSignup && !/^\d{4}$/.test(pin)) {
-    return jsonResponse_({ success: false, message: "Security PIN must be exactly 4 digits." });
-  }
-  if (isQuickSignup && pin && !/^\d{4}$/.test(pin)) {
-    return jsonResponse_({ success: false, message: "Security PIN must be exactly 4 digits." });
   }
 
   var usersSheet = ss.getSheetByName("Users_Data");
@@ -976,7 +1111,6 @@ function handleSignup_(params) {
     Email: email,
     Username: username,
     Password_Hash: hashSecretV2_(password),
-    PIN_Hash: pin ? hashSecretV2_(pin) : SCHEMA_CONFIG.DEFAULT_VALUE,
     Session_Token: sessionToken,
     Created_At: createdAt,
     Theme: theme,
@@ -1199,60 +1333,6 @@ function handleUpdateProfile_(params) {
   });
 }
 
-function handleUpdatePin_(params) {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var userId = String(params.userId || "").trim();
-  var sessionToken = String(params.sessionToken || "").trim();
-  var currentPassword = String(params.currentPassword || "");
-  var newPin = String(params.newPin || "").trim();
-
-  var auth = getUserRowAndValidate_(ss, userId, sessionToken);
-  if (!auth) {
-    return jsonResponse_({ success: false, message: "Unauthorized: Invalid session." });
-  }
-  if (!currentPassword) {
-    return jsonResponse_({ success: false, message: "Current password is required." });
-  }
-  if (!/^\d{4}$/.test(newPin)) {
-    return jsonResponse_({ success: false, message: "New recovery PIN must be exactly 4 digits." });
-  }
-
-  var rlPin = checkAuthRateLimit_("update_pin", userId);
-  if (rlPin.blocked) {
-    return jsonResponse_({
-      success: false,
-      code: "RATE_LIMITED",
-      message: "Too many failed attempts. Please wait 15 minutes and try again."
-    });
-  }
-
-  var h = auth.headerMap;
-  var storedPassHash = String(auth.rowData[h.Password_Hash] || "").trim();
-  var pwCheck = verifySecret_(storedPassHash, currentPassword);
-  if (!pwCheck.ok) {
-    recordAuthFailure_("update_pin", userId);
-    return jsonResponse_({ success: false, message: "Current password is incorrect." });
-  }
-
-  clearAuthFailures_("update_pin", userId);
-  if (pwCheck.needsUpgrade) {
-    auth.sheet
-      .getRange(auth.rowIndex, h.Password_Hash + 1)
-      .setNumberFormat("@")
-      .setValue(hashSecretV2_(currentPassword));
-  }
-
-  auth.sheet
-    .getRange(auth.rowIndex, h.PIN_Hash + 1)
-    .setNumberFormat("@")
-    .setValue(hashSecretV2_(newPin));
-
-  return jsonResponse_({
-    success: true,
-    message: "Recovery PIN updated successfully."
-  });
-}
-
 function handleUpdatePassword_(params) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var userId = String(params.userId || "").trim();
@@ -1289,64 +1369,6 @@ function handleUpdatePassword_(params) {
     success: true,
     message: "Password updated successfully. Please sign in with your new password."
   });
-}
-
-function handleResetPassword_(params) {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var email = String(params.email || "").trim().toLowerCase();
-  var pin = String(params.pin || "").trim();
-  var newPassword = String(params.newPassword || "");
-
-  if (!email) {
-    return jsonResponse_({ success: false, message: "Email or username is required." });
-  }
-  if (!/^\d{4}$/.test(pin)) {
-    return jsonResponse_({ success: false, message: "Enter your 4-digit Security PIN." });
-  }
-  if (newPassword.length < 6) {
-    return jsonResponse_({ success: false, message: "New password must be at least 6 characters." });
-  }
-
-  var rlReset = checkAuthRateLimit_("reset_password", email);
-  if (rlReset.blocked) {
-    return jsonResponse_({
-      success: false,
-      code: "RATE_LIMITED",
-      message: "Too many failed attempts. Please wait 15 minutes and try again."
-    });
-  }
-
-  var usersSheet = ss.getSheetByName("Users_Data");
-  var h = getHeaderMap_(usersSheet);
-  var data = usersSheet.getDataRange().getValues();
-
-  for (var r = 1; r < data.length; r++) {
-    if (matchesUserIdentifier_(data[r], h, email)) {
-      var storedPinHash = String(data[r][h.PIN_Hash] || "").trim();
-      var pinCheck = verifySecret_(storedPinHash, pin);
-      if (!pinCheck.ok) {
-        recordAuthFailure_("reset_password", email);
-        return jsonResponse_({ success: false, message: "Email/username or Security PIN does not match." });
-      }
-
-      clearAuthFailures_("reset_password", email);
-      var resetUid = String(data[r][h.User_ID]).trim();
-      usersSheet.getRange(r + 1, h.Password_Hash + 1).setNumberFormat("@").setValue(hashSecretV2_(newPassword));
-      if (pinCheck.needsUpgrade) {
-        usersSheet.getRange(r + 1, h.PIN_Hash + 1).setNumberFormat("@").setValue(hashSecretV2_(pin));
-      }
-      usersSheet.getRange(r + 1, h.Session_Token + 1).setNumberFormat("@").setValue(SCHEMA_CONFIG.DEFAULT_VALUE);
-      revokeDeviceSession_(ss, resetUid, "", true);
-
-      return jsonResponse_({
-        success: true,
-        message: "Password updated successfully. Please sign in with your new password."
-      });
-    }
-  }
-
-  recordAuthFailure_("reset_password", email);
-  return jsonResponse_({ success: false, message: "Email/username or Security PIN does not match." });
 }
 
 /* ============================================================================
@@ -1743,7 +1765,6 @@ function handleVerifySignupOtp_(params) {
     Email: email,
     Username: username,
     Password_Hash: rec.passwordHash,
-    PIN_Hash: SCHEMA_CONFIG.DEFAULT_VALUE,
     Session_Token: sessionToken,
     Created_At: createdAt,
     Theme: theme,
@@ -2582,7 +2603,6 @@ function handleDeleteAccount_(params) {
   var sessionToken = String(params.sessionToken || "").trim();
   var email = String(params.email || "").trim().toLowerCase();
   var password = String(params.password || "");
-  var pin = String(params.pin || "").trim();
 
   var auth = getUserRowAndValidate_(ss, userId, sessionToken);
   if (!auth) {
@@ -2607,13 +2627,6 @@ function handleDeleteAccount_(params) {
       message: "Password is required."
     });
   }
-  if (!/^\d{4}$/.test(pin)) {
-    return jsonResponse_({
-      success: false,
-      code: "INVALID_CREDENTIALS",
-      message: "Enter your 4-digit Security PIN."
-    });
-  }
 
   var rlDel = checkAuthRateLimit_("delete_account", userId);
   if (rlDel.blocked) {
@@ -2628,7 +2641,6 @@ function handleDeleteAccount_(params) {
   var storedEmail = String(auth.rowData[h.Email] || "").trim().toLowerCase();
   var storedUsername = h.Username !== undefined ? cleanSheetString_(auth.rowData[h.Username]).toLowerCase() : "";
   var storedPassHash = String(auth.rowData[h.Password_Hash] || "").trim();
-  var storedPinHash = String(auth.rowData[h.PIN_Hash] || "").trim();
 
   if (!matchesUserIdentifier_(auth.rowData, h, email)) {
     recordAuthFailure_("delete_account", userId);
@@ -2644,14 +2656,6 @@ function handleDeleteAccount_(params) {
       success: false,
       code: "INVALID_CREDENTIALS",
       message: "Password is incorrect."
-    });
-  }
-  if (!verifySecret_(storedPinHash, pin).ok) {
-    recordAuthFailure_("delete_account", userId);
-    return jsonResponse_({
-      success: false,
-      code: "INVALID_CREDENTIALS",
-      message: "Security PIN is incorrect."
     });
   }
   clearAuthFailures_("delete_account", userId);

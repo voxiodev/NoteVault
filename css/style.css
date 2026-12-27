@@ -467,12 +467,6 @@ html.auth-white #offline-banner {
   background-color: rgba(31, 26, 23, 0.06) !important;
 }
 
-.auth-forgot-row {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 2px;
-}
-
 .auth-primary-btn {
   width: 100%;
   display: inline-flex;
