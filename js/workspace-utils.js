@@ -814,7 +814,7 @@
     return "Does not repeat";
   }
 
-  const TRASH_RETENTION_DAYS = 30;
+  const TRASH_RETENTION_DAYS = 7;
 
   function parseISTToMillis(value) {
     const str = String(value || "").trim();
@@ -854,11 +854,12 @@
         title: "Due for permanent deletion"
       };
     }
+    const urgentThreshold = totalDays <= 7 ? 2 : 7;
     const dayWord = daysLeft === 1 ? "day" : "days";
     return {
       daysLeft: daysLeft,
       label: daysLeft + " " + dayWord + " left",
-      urgency: daysLeft <= 7 ? "urgent" : "normal",
+      urgency: daysLeft <= urgentThreshold ? "urgent" : "normal",
       title: "Auto-deletes in " + daysLeft + " " + dayWord + " (" + totalDays + "-day Recycle Bin retention)"
     };
   }

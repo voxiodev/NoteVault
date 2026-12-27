@@ -119,7 +119,18 @@ function createGasSandbox() {
       Charset: { UTF_8: "utf8" },
       getUuid: () => crypto.randomUUID(),
       computeDigest: (_alg, str) => Array.from(crypto.createHash("sha256").update(String(str)).digest()),
-      formatDate: () => "14-12-2026 07:30:00 PM",
+      formatDate: (date) => {
+        const d = date instanceof Date ? date : new Date(date || Date.now());
+        const ist = new Date(d.getTime() + 5.5 * 60 * 60 * 1000);
+        const pad = (n) => String(n).padStart(2, "0");
+        const day = pad(ist.getUTCDate());
+        const month = pad(ist.getUTCMonth() + 1);
+        const year = ist.getUTCFullYear();
+        let h = ist.getUTCHours();
+        const ampm = h >= 12 ? "PM" : "AM";
+        h = h % 12 || 12;
+        return `${day}-${month}-${year} ${pad(h)}:${pad(ist.getUTCMinutes())}:${pad(ist.getUTCSeconds())} ${ampm}`;
+      },
       base64Decode: (b64) => Array.from(Buffer.from(String(b64), "base64")),
       newBlob: (bytes, mimeType, name) => ({ bytes, mimeType, name })
     },
@@ -979,9 +990,19 @@ test("v2 salted hashing, legacy upgrade, rate limiting, unified errors, check_se
   const afterTrashPub = gas.callGet({ action: "get_public_share", token: shareRes.data.publicToken });
   assert.equal(afterTrashPub.success, false);
 
-  // Expiring a trashed note cleans up its Shared_Notes row during fetch/purgeExpiredTrash_
+  assert.equal(gas.sandbox.SCHEMA_CONFIG.TRASH_RETENTION_DAYS, 7);
+
+  // Trashed note at 5 days stays in Recycle Bin; note at 8 days is purged
   const notesSheet = gas.ss.getSheetByName("Notes_Data");
-  notesSheet.getRange(2, 10).setValue("01-01-2020 12:00:00 PM"); // Trashed_At well past 30 days
+  const fiveDaysAgoStr = gas.sandbox.Utilities.formatDate(new Date(Date.now() - 5 * 24 * 60 * 60 * 1000));
+  notesSheet.getRange(2, 10).setValue(fiveDaysAgoStr);
+  const fetchKept = gas.callGet({ action: "fetch", userId, sessionToken });
+  assert.equal(fetchKept.success, true);
+  assert.equal(fetchKept.purgedCount, 0);
+  assert.equal(fetchKept.data.length, 1);
+
+  const eightDaysAgoStr = gas.sandbox.Utilities.formatDate(new Date(Date.now() - 8 * 24 * 60 * 60 * 1000));
+  notesSheet.getRange(2, 10).setValue(eightDaysAgoStr);
   const fetchRes = gas.callGet({ action: "fetch", userId, sessionToken });
   assert.equal(fetchRes.success, true);
   assert.equal(fetchRes.purgedCount, 1);

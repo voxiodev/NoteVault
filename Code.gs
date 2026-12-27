@@ -19,7 +19,7 @@
  * 5. Concurrency Safety: LockService.getScriptLock().waitLock(15000) in
  *    try...finally on every write/update/delete operation.
  * 6. Strict IST (Asia/Kolkata): All timestamps formatted dd-MM-yyyy hh:mm:ss a.
- * 7. 30-Day Recycle Bin Auto-Cleanup on every login and fetch.
+ * 7. 7-Day Recycle Bin Auto-Cleanup on every login and fetch.
  * 8. Cloud Theme Sync: Dark/Light theme preference saved per user in Users_Data.
  * 9. CORS-Safe Payload Parsing: Accepts JSON sent as text/plain;charset=utf-8
  *    (avoids CORS OPTIONS preflight) as well as form/query e.parameter values.
@@ -30,7 +30,7 @@ var SCHEMA_CONFIG = {
   DEFAULT_VALUE: "N/A",
   TIMEZONE: "Asia/Kolkata",
   DATE_FORMAT: "dd-MM-yyyy hh:mm:ss a",
-  TRASH_RETENTION_DAYS: 30,
+  TRASH_RETENTION_DAYS: 7,
   LOCK_TIMEOUT_MS: 15000,
   MAX_COLLABORATORS: 25,
   IMAGE_UPLOAD_FOLDER_ID: "1xcUgdz01v8DIcY06N9hNgMhEEb4jte_H",
@@ -979,7 +979,7 @@ function appendPlainTextRow_(sheet, rowArray) {
 }
 
 /* ============================================================================
- * 4. AUTOMATIC 30-DAY RECYCLE BIN CLEANUP
+ * 4. AUTOMATIC 7-DAY RECYCLE BIN CLEANUP
  * ========================================================================== */
 
 function purgeExpiredTrash_(ss, userId) {

@@ -4032,7 +4032,7 @@ function renderWorkspace() {
       : (!isTrash && hasTagFilter)
         ? "Try removing a tag filter, switching between Any and All, or clearing all filters."
         : isTrash
-          ? "Deleted notes appear here for 30 days before automatic permanent removal."
+          ? "Deleted notes appear here for 7 days before automatic permanent removal."
           : "Use the composer above to capture your first note.";
   } else {
     emptyBox.classList.add("hidden");
@@ -4071,7 +4071,7 @@ function renderWorkspace() {
           ].join(":")
         : "";
       const retentionInfo = isTrash && window.SheetKeepUtils && typeof window.SheetKeepUtils.getTrashRetentionInfo === "function"
-        ? window.SheetKeepUtils.getTrashRetentionInfo(note.Trashed_At, Date.now(), 30)
+        ? window.SheetKeepUtils.getTrashRetentionInfo(note.Trashed_At, Date.now(), window.SheetKeepUtils.TRASH_RETENTION_DAYS)
         : null;
       const cardKey = (isTrash ? "trash:" : "note:") + String(note.Note_ID || "");
       const sig = JSON.stringify([
@@ -5393,7 +5393,7 @@ async function trashNote(noteId) {
   clearReminderOverride(noteId);
   notes = notes.map((n) => n.Note_ID === noteId ? Object.assign({}, n, { Status: "Trashed", Pinned: false, Reminder_At: "", Trashed_At: istNow, Updated_At: istNow }) : n);
   saveCache(); renderWorkspace();
-  notify("info", "Moved to Recycle Bin", "Moved to Recycle Bin (auto-deletes in 30 days).");
+  notify("info", "Moved to Recycle Bin", "Moved to Recycle Bin (auto-deletes in 7 days).");
 
   if (navigator.onLine === false) return;
   const targetId = await resolveServerNoteId(noteId);
@@ -11872,7 +11872,7 @@ async function deleteSelectedNotes() {
   clearNoteSelection({ skipRender: true });
   saveCache();
   renderWorkspace();
-  notify("info", "Moved to Recycle Bin", selected.length > 1 ? selected.length + " notes moved to Recycle Bin (auto-deletes in 30 days)." : "Moved to Recycle Bin (auto-deletes in 30 days).");
+  notify("info", "Moved to Recycle Bin", selected.length > 1 ? selected.length + " notes moved to Recycle Bin (auto-deletes in 7 days)." : "Moved to Recycle Bin (auto-deletes in 7 days).");
 
   if (navigator.onLine === false) return;
   for (const item of selected) {

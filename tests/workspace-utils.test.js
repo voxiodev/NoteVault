@@ -538,7 +538,7 @@ test("Keep-style reminder presets, IST date/time split-combine, and repeat forma
   assert.equal(formatRepeatRuleLabel("custom:1:months"), "Every month");
 });
 
-test("parseISTToMillis and getTrashRetentionInfo compute exact 30-day Recycle Bin countdown", () => {
+test("parseISTToMillis and getTrashRetentionInfo compute exact 7-day Recycle Bin countdown", () => {
   assert.equal(parseISTToMillis(""), null);
   assert.equal(parseISTToMillis("N/A"), null);
   assert.equal(parseISTToMillis("not-a-date"), null);
@@ -554,26 +554,26 @@ test("parseISTToMillis and getTrashRetentionInfo compute exact 30-day Recycle Bi
   assert.equal(getTrashRetentionInfo("N/A", dec25NoonIST), null);
 
   const justTrashed = getTrashRetentionInfo("25-12-2026 12:00:00 PM", dec25NoonIST + 10000);
-  assert.equal(justTrashed.daysLeft, 30);
-  assert.equal(justTrashed.label, "30 days left");
+  assert.equal(justTrashed.daysLeft, 7);
+  assert.equal(justTrashed.label, "7 days left");
   assert.equal(justTrashed.urgency, "normal");
 
-  const tenDaysLater = getTrashRetentionInfo("25-12-2026 12:00:00 PM", dec25NoonIST + 10 * DAY);
-  assert.equal(tenDaysLater.daysLeft, 20);
-  assert.equal(tenDaysLater.label, "20 days left");
-  assert.equal(tenDaysLater.urgency, "normal");
+  const threeDaysLater = getTrashRetentionInfo("25-12-2026 12:00:00 PM", dec25NoonIST + 3 * DAY);
+  assert.equal(threeDaysLater.daysLeft, 4);
+  assert.equal(threeDaysLater.label, "4 days left");
+  assert.equal(threeDaysLater.urgency, "normal");
 
-  const twentyFiveDaysLater = getTrashRetentionInfo("25-12-2026 12:00:00 PM", dec25NoonIST + 25 * DAY);
-  assert.equal(twentyFiveDaysLater.daysLeft, 5);
-  assert.equal(twentyFiveDaysLater.label, "5 days left");
-  assert.equal(twentyFiveDaysLater.urgency, "urgent");
+  const fiveDaysLater = getTrashRetentionInfo("25-12-2026 12:00:00 PM", dec25NoonIST + 5 * DAY);
+  assert.equal(fiveDaysLater.daysLeft, 2);
+  assert.equal(fiveDaysLater.label, "2 days left");
+  assert.equal(fiveDaysLater.urgency, "urgent");
 
-  const almostExpired = getTrashRetentionInfo("25-12-2026 12:00:00 PM", dec25NoonIST + 29.5 * DAY);
+  const almostExpired = getTrashRetentionInfo("25-12-2026 12:00:00 PM", dec25NoonIST + 6.5 * DAY);
   assert.equal(almostExpired.daysLeft, 1);
   assert.equal(almostExpired.label, "1 day left");
   assert.equal(almostExpired.urgency, "urgent");
 
-  const expired = getTrashRetentionInfo("25-12-2026 12:00:00 PM", dec25NoonIST + 31 * DAY);
+  const expired = getTrashRetentionInfo("25-12-2026 12:00:00 PM", dec25NoonIST + 8 * DAY);
   assert.equal(expired.daysLeft, 0);
   assert.equal(expired.label, "Deletes soon");
   assert.equal(expired.urgency, "expired");
