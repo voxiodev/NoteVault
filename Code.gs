@@ -778,11 +778,39 @@ function sanitizeDeviceSubscriptionId_(value) {
   return s;
 }
 
+function clearDuplicateDeviceIdFromOtherUsers_(usersSheet, headerMap, excludeRowIndex, deviceId, excludeUserId) {
+  if (!usersSheet || !headerMap || headerMap.LatestDeviceID === undefined) return 0;
+  var cleanId = sanitizeDeviceSubscriptionId_(deviceId);
+  if (!cleanId) return 0;
+  var data = usersSheet.getDataRange().getValues();
+  var cleared = 0;
+  var skipUid = String(excludeUserId || "").trim();
+  for (var r = 1; r < data.length; r++) {
+    var rowNum = r + 1;
+    if (excludeRowIndex && rowNum === excludeRowIndex) continue;
+    if (skipUid && headerMap.User_ID !== undefined && String(data[r][headerMap.User_ID] || "").trim() === skipUid) {
+      continue;
+    }
+    var existingId = sanitizeDeviceSubscriptionId_(data[r][headerMap.LatestDeviceID]);
+    if (existingId && existingId === cleanId) {
+      usersSheet
+        .getRange(rowNum, headerMap.LatestDeviceID + 1)
+        .setNumberFormat("@")
+        .setValue(SCHEMA_CONFIG.DEFAULT_VALUE);
+      cleared++;
+    }
+  }
+  return cleared;
+}
+
 function setUserLatestDeviceId_(usersSheet, rowIndex, headerMap, deviceId) {
   if (!usersSheet || !headerMap || headerMap.LatestDeviceID === undefined || !rowIndex || rowIndex < 2) {
     return "";
   }
   var cleanId = sanitizeDeviceSubscriptionId_(deviceId);
+  if (cleanId) {
+    clearDuplicateDeviceIdFromOtherUsers_(usersSheet, headerMap, rowIndex, cleanId, "");
+  }
   usersSheet
     .getRange(rowIndex, headerMap.LatestDeviceID + 1)
     .setNumberFormat("@")
@@ -1108,8 +1136,13 @@ function handleSignup_(params) {
   var sessionToken = Utilities.getUuid();
   var createdAt = getISTNow_();
   var latestDeviceId = sanitizeDeviceSubscriptionId_(
-    params.latestDeviceId || params.subscriptionId || params.deviceId
+    params.last_device_id || params.latestDeviceId || params.subscriptionId || params.deviceId
   );
+
+  // Shared device safety: detach this subscription ID from any other user row
+  if (latestDeviceId) {
+    clearDuplicateDeviceIdFromOtherUsers_(usersSheet, h, 0, latestDeviceId, userId);
+  }
 
   var newRow = buildRowFromObject_(h, {
     User_ID: userId,
@@ -1187,11 +1220,11 @@ function handleLogin_(params) {
       var avatarUrl = h.Avatar_URL !== undefined ? getSafeAvatarUrl_(data[r][h.Avatar_URL]) : "";
       var sessionToken = Utilities.getUuid();
       var latestDeviceId = sanitizeDeviceSubscriptionId_(
-        params.latestDeviceId || params.subscriptionId || params.deviceId
+        params.last_device_id || params.latestDeviceId || params.subscriptionId || params.deviceId
       );
 
       usersSheet.getRange(r + 1, h.Session_Token + 1).setNumberFormat("@").setValue(sessionToken);
-      // Always overwrite LatestDeviceID on login (clears old device if new login has no subId yet)
+      // Always overwrite LatestDeviceID on login and clear it from any other user sharing this browser
       setUserLatestDeviceId_(usersSheet, r + 1, h, latestDeviceId);
       revokeDeviceSession_(ss, userId, "", true);
       registerDeviceSession_(ss, userId, sessionToken);
@@ -2016,8 +2049,13 @@ function handleVerifySignupOtp_(params) {
   var createdAt = getISTNow_();
   var theme = normalizeTheme_(params.theme || rec.theme);
   var latestDeviceId = sanitizeDeviceSubscriptionId_(
-    params.latestDeviceId || params.subscriptionId || params.deviceId
+    params.last_device_id || params.latestDeviceId || params.subscriptionId || params.deviceId
   );
+
+  // Shared device safety: detach this subscription ID from any other user row
+  if (latestDeviceId) {
+    clearDuplicateDeviceIdFromOtherUsers_(usersSheet, h, 0, latestDeviceId, userId);
+  }
 
   var newRow = buildRowFromObject_(h, {
     User_ID: userId,
@@ -2839,7 +2877,9 @@ function handleLogout_(params) {
   auth.sheet
     .getRange(auth.rowIndex, auth.headerMap.Session_Token + 1)
     .setValue(SCHEMA_CONFIG.DEFAULT_VALUE);
-  setUserLatestDeviceId_(auth.sheet, auth.rowIndex, auth.headerMap, "");
+  // Preserve LatestDeviceID on logout so scheduled reminders continue delivering
+  // to the very last device where this user signed in (until another user claims
+  // this browser ID or this user signs in on a different device).
 
   return jsonResponse_({ success: true });
 }
@@ -3612,7 +3652,7 @@ function handleSyncSubscription_(params) {
   var userId = String(params.userId || "").trim();
   var sessionToken = String(params.sessionToken || "").trim();
   var cleanSubId = sanitizeDeviceSubscriptionId_(
-    params.latestDeviceId || params.subscriptionId || params.deviceId
+    params.last_device_id || params.latestDeviceId || params.subscriptionId || params.deviceId
   );
 
   var auth = getUserRowAndValidate_(ss, userId, sessionToken);
@@ -3624,6 +3664,7 @@ function handleSyncSubscription_(params) {
   }
 
   // Overwrite Users_Data.LatestDeviceID strictly for this authenticated active session user
+  // and clear it from any other user sharing this browser
   setUserLatestDeviceId_(auth.sheet, auth.rowIndex, auth.headerMap, cleanSubId);
 
   var notesSheet = ss.getSheetByName("Notes_Data");

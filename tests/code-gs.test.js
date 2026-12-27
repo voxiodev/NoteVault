@@ -2244,14 +2244,91 @@ test("OneSignal LatestDeviceID enforces strict per-user isolation and last-login
   const badPush = gas.sandbox.sendOneSignalPush_("app-1", "key-1", "all", "Title", "Body");
   assert.equal(badPush.ok, false);
 
-  // Logout clears LatestDeviceID to "N/A"
+  // Manual logout invalidates Session_Token while PRESERVING LatestDeviceID
+  // so scheduled reminders still reach the last device where the user logged in.
   const logoutRes = gas.callPost({
     action: "logout",
     userId: userA.data.userId,
     sessionToken: loginPhone3NoSub.data.sessionToken
   });
   assert.equal(logoutRes.success, true);
+  assert.equal(getLatestDevice(userA.data.userId), "alice_phone_3");
+  const afterLogoutCheck = gas.callGet({
+    action: "check_session",
+    userId: userA.data.userId,
+    sessionToken: loginPhone3NoSub.data.sessionToken
+  });
+  assert.equal(afterLogoutCheck.success, false);
+
+  // Reminder created earlier still delivers strictly to alice_phone_3 even though User A logged out!
+  sentPayloads.length = 0;
+  const loggedOutSummary = gas.sandbox.checkAndSendOneSignalReminders();
+  assert.equal(loggedOutSummary.sent, 1);
+  assert.equal(sentPayloads.length, 1);
+  assert.deepEqual(sentPayloads[0].payload.include_subscription_ids, ["alice_phone_3"]);
+
+  // Shared Device Safety: User B logs in on the SAME browser (alice_phone_3)
+  // -> User B claims alice_phone_3 and User A's row is IMMEDIATELY cleared to "N/A"!
+  const bobClaimsSharedBrowser = gas.callPost({
+    action: "login",
+    email: "bob.priv@example.com",
+    password: "Password1!",
+    last_device_id: "alice_phone_3"
+  });
+  assert.equal(bobClaimsSharedBrowser.success, true);
+  assert.equal(getLatestDevice(userB.data.userId), "alice_phone_3");
   assert.equal(getLatestDevice(userA.data.userId), "N/A");
+
+  // User A logs back in on alice_phone_4 and creates a due reminder, then User C signs up on alice_phone_4
+  const aliceRelogin = gas.callPost({
+    action: "login",
+    email: "alice.priv@example.com",
+    password: "Password1!",
+    last_device_id: "alice_phone_4"
+  });
+  assert.equal(aliceRelogin.success, true);
+  gas.callPost({
+    action: "reminder",
+    userId: userA.data.userId,
+    sessionToken: aliceRelogin.data.sessionToken,
+    noteId: noteA.data.Note_ID,
+    reminderAt: "2020-01-01T10:20",
+    subscriptionId: "alice_phone_4"
+  });
+  const charlieSignupShared = gas.callPost({
+    action: "signup",
+    fullName: "Charlie Shared",
+    email: "charlie.shared@example.com",
+    username: "charlie_shared",
+    password: "Password1!",
+    last_device_id: "alice_phone_4"
+  });
+  assert.equal(charlieSignupShared.success, true);
+  assert.equal(getLatestDevice(charlieSignupShared.data.userId), "alice_phone_4");
+  assert.equal(getLatestDevice(userA.data.userId), "N/A");
+
+  // When User A's reminder runs now, ZERO notifications leak to Charlie's shared browser!
+  sentPayloads.length = 0;
+  const noLeakSummary = gas.sandbox.checkAndSendOneSignalReminders();
+  assert.equal(noLeakSummary.sent, 0);
+  assert.equal(noLeakSummary.missingSubId, 1);
+  assert.equal(sentPayloads.length, 0);
+
+  // User B's reminder on shared browser alice_phone_3 delivers strictly to Bob's latest device only
+  gas.callPost({
+    action: "add",
+    userId: userB.data.userId,
+    sessionToken: bobClaimsSharedBrowser.data.sessionToken,
+    title: "Bob Private Reminder",
+    content: "Only for Bob",
+    reminderAt: "2020-01-01T10:25",
+    subscriptionId: "alice_phone_3"
+  });
+  sentPayloads.length = 0;
+  const bobOnlySummary = gas.sandbox.checkAndSendOneSignalReminders();
+  assert.equal(bobOnlySummary.sent, 1);
+  assert.deepEqual(sentPayloads[0].payload.include_subscription_ids, ["alice_phone_3"]);
+  assert.equal(sentPayloads[0].payload.headings.en, "Bob Private Reminder");
 });
 
 test("Code.gs persists scenic & custom gradient backgrounds and coral/indigo colors in Notes_Data", () => {

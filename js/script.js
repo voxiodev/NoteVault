@@ -735,14 +735,17 @@ async function apiGet(params) {
 async function apiPost(params) {
   const payload = params && typeof params === "object" ? params : {};
   let requestUrl = SCRIPT_URL;
-  const subIdParam = typeof payload.latestDeviceId === "string" && payload.latestDeviceId.trim()
-    ? payload.latestDeviceId.trim()
-    : (typeof payload.subscriptionId === "string" ? payload.subscriptionId.trim() : "");
+  const subIdParam = typeof payload.last_device_id === "string" && payload.last_device_id.trim()
+    ? payload.last_device_id.trim()
+    : (typeof payload.latestDeviceId === "string" && payload.latestDeviceId.trim()
+      ? payload.latestDeviceId.trim()
+      : (typeof payload.subscriptionId === "string" ? payload.subscriptionId.trim() : ""));
   const actionName = String(payload.action || "").trim().toLowerCase();
   if (
     subIdParam &&
     (actionName === "login" ||
       actionName === "signup" ||
+      actionName === "verify_signup_otp" ||
       actionName === "add" ||
       actionName === "edit" ||
       actionName === "reminder" ||
@@ -752,6 +755,7 @@ async function apiPost(params) {
       const u = new URL(SCRIPT_URL);
       u.searchParams.set("subscriptionId", subIdParam);
       u.searchParams.set("latestDeviceId", subIdParam);
+      u.searchParams.set("last_device_id", subIdParam);
       requestUrl = u.toString();
     } catch (_e) {}
   }
@@ -2835,6 +2839,9 @@ async function logoutUser(options) {
   ownedSharesMap = new Map();
   safeStorage.remove("sheetkeep_active_tab");
 
+  // Only clear frontend session credentials on logout (manual or auto-logout).
+  // Never call OneSignal.logout(), never unsubscribe, and never clear the cached
+  // OneSignal Push Subscription ID so reminders keep reaching the last login device.
   if (opts.explicit !== false) {
     clearLocalSession();
     clearSessionCookie();
@@ -5680,6 +5687,7 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
       action: "login",
       email,
       password,
+      last_device_id: latestDeviceId,
       latestDeviceId,
       subscriptionId: latestDeviceId
     });
@@ -5882,6 +5890,7 @@ async function handleVerifySignupOtpSubmit() {
       email,
       otp,
       theme: currentTheme,
+      last_device_id: latestDeviceId,
       latestDeviceId,
       subscriptionId: latestDeviceId
     });
@@ -11475,6 +11484,7 @@ async function syncSubscriptionIdToServer(force) {
       action: "sync_subscription",
       userId: session.userId,
       sessionToken: session.sessionToken,
+      last_device_id: subId,
       latestDeviceId: subId,
       subscriptionId: subId
     });
