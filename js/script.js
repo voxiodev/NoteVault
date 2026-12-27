@@ -2936,13 +2936,22 @@ function renderWorkspace() {
     }
   }
 
-  // Mobile/Tablet Multi-Select Tag Filter Chips
+  // Mobile/Tablet Multi-Select Tag Filter Chips (automatically arranged A to Z)
   const catWrap = document.getElementById("category-filters");
   if (catWrap) {
     if (isNotes && tagEntries.length > 0) {
+      const sortedCatEntries =
+        utils && typeof utils.sortTagsAlphabetically === "function"
+          ? utils.sortTagsAlphabetically(tagEntries)
+          : tagEntries.slice().sort((a, b) =>
+              String((a && a.tag) || "").localeCompare(String((b && b.tag) || ""), undefined, {
+                sensitivity: "base",
+                numeric: true
+              })
+            );
       const catSig = JSON.stringify({
         selected: selectedTags.slice().sort(),
-        entries: tagEntries.map((e) => [e.tag, e.count || 0])
+        entries: sortedCatEntries.map((e) => [e.tag, e.count || 0])
       });
       if (catWrap.dataset.renderSig !== catSig) {
         catWrap.dataset.renderSig = catSig;
@@ -2957,7 +2966,7 @@ function renderWorkspace() {
         allChip.addEventListener("click", clearTagFilters);
         catWrap.appendChild(allChip);
 
-        tagEntries.forEach((entry) => {
+        sortedCatEntries.forEach((entry) => {
           const active = isTagSelected(entry.tag);
           const btn = document.createElement("button");
           btn.type = "button";

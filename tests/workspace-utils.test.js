@@ -351,6 +351,21 @@ test("collectTagsWithCounts counts unique tags across notes sorted by frequency 
   ]);
 });
 
+test("sortTagsAlphabetically arranges tags A to Z by first letter regardless of count or case", () => {
+  const { sortTagsAlphabetically } = require("../js/workspace-utils.js");
+  const sample = [
+    { tag: "Work", key: "work", count: 10 },
+    { tag: "alpha", key: "alpha", count: 1 },
+    { tag: "Zebra", key: "zebra", count: 5 },
+    { tag: "Ideas", key: "ideas", count: 2 },
+    { tag: "banana", key: "banana", count: 8 }
+  ];
+  assert.deepEqual(
+    sortTagsAlphabetically(sample).map((e) => e.tag),
+    ["alpha", "banana", "Ideas", "Work", "Zebra"]
+  );
+});
+
 test("toggleTagSelection, pruneSelectedTags, noteMatchesSelectedTags, and formatSelectedTagsSummary work cleanly", () => {
   let selected = [];
   selected = toggleTagSelection(selected, "Work");

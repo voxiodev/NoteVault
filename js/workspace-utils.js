@@ -390,6 +390,15 @@
     });
   }
 
+  function sortTagsAlphabetically(tagEntries) {
+    const list = Array.isArray(tagEntries) ? tagEntries.slice() : [];
+    return list.sort(function (a, b) {
+      const aTag = typeof a === "string" ? a : String((a && a.tag) || "");
+      const bTag = typeof b === "string" ? b : String((b && b.tag) || "");
+      return aTag.localeCompare(bTag, undefined, { sensitivity: "base", numeric: true });
+    });
+  }
+
   function toggleTagSelection(selectedTags, tag) {
     const current = Array.isArray(selectedTags) ? selectedTags.slice() : [];
     const clean = String(tag === undefined || tag === null ? "" : tag).trim().replace(/^#+/, "");
@@ -1493,6 +1502,7 @@
     normalizeTagKey: normalizeTagKey,
     parseNoteTags: parseNoteTags,
     collectTagsWithCounts: collectTagsWithCounts,
+    sortTagsAlphabetically: sortTagsAlphabetically,
     toggleTagSelection: toggleTagSelection,
     pruneSelectedTags: pruneSelectedTags,
     noteMatchesSelectedTags: noteMatchesSelectedTags,
