@@ -44,9 +44,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/tailwind.css?v=116" />
+  <link rel="stylesheet" href="./css/tailwind.css?v=122" />
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=116" />
+  <link rel="stylesheet" href="./css/style.css?v=122" />
   <!-- OneSignal Web Push Notifications (v16 SDK) -->
   <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
   <script>
@@ -374,237 +374,435 @@
   </main>
 
   <!-- ==================== AUTHENTICATION / LOGGED-OUT VIEW ==================== -->
-  <main id="auth-screen" class="hidden flex-1 flex items-center justify-center px-4 sm:px-6 lg:px-10 py-6 lg:py-12">
-    <div class="w-full max-w-6xl grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-14 items-center">
-      <!-- Desktop Left Column: Headline + 2x2 Feature Cards -->
-      <section class="hidden lg:flex lg:col-span-6 flex-col items-start">
-        <h1 class="font-display text-4xl xl:text-[46px] font-bold tracking-tight text-white leading-[1.12] max-w-md [text-wrap:balance]">
-          Multi-user notes engineered for clarity and speed.
-        </h1>
-        <p class="mt-4 text-[15px] text-slate-400 leading-relaxed max-w-md">
-          Capture ideas, pin priorities, and collaborate effortlessly across all your devices.
-        </p>
+  <main id="auth-screen" class="hidden auth-viewport w-full">
+    <!-- Top-Right 3-Second Floating Toast Container (NoteVault aesthetic) -->
+    <div id="nv-toast-root" class="nv-toast-root" aria-live="polite" aria-atomic="true"></div>
 
-        <div class="mt-8 grid grid-cols-2 gap-3.5 w-full max-w-[500px]">
-          <div class="rounded-2xl bg-[#141A29] border border-white/[0.08] p-4 space-y-2">
-            <svg class="h-4 w-4 text-indigo-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>
-            </svg>
-            <h2 class="font-display text-sm font-semibold text-white">Private Accounts</h2>
-            <p class="text-xs text-slate-400 leading-snug">Isolated multi-user workspaces with PIN recovery</p>
-          </div>
+    <!-- Desktop Left Column: Warm Cream Dotted Panel (> 768px) -->
+    <section class="auth-story-panel select-none" aria-label="NoteVault overview">
+      <!-- Translucent Folded Sticky-Note Shapes -->
+      <div class="auth-corner-fold auth-corner-fold-tr pointer-events-none" aria-hidden="true">
+        <svg viewBox="0 0 180 180" fill="none" class="w-full h-full">
+          <path d="M22 0H180V152L76 176L0 52L22 0Z" fill="#EFDFC4" fill-opacity="0.72"/>
+          <path d="M0 52L76 176L56 112L0 52Z" fill="#DEC193" fill-opacity="0.64"/>
+          <path d="M22 0L0 52L56 112L76 176" stroke="#D1B07E" stroke-width="1.2" stroke-opacity="0.45"/>
+        </svg>
+      </div>
+      <div class="auth-corner-fold auth-corner-fold-bl pointer-events-none" aria-hidden="true">
+        <svg viewBox="0 0 190 190" fill="none" class="w-full h-full">
+          <path d="M0 24L134 0L188 142L144 190H0V24Z" fill="#EFDFC4" fill-opacity="0.74"/>
+          <path d="M134 0L188 142L134 74L134 0Z" fill="#DEC193" fill-opacity="0.66"/>
+          <path d="M134 0L134 74L188 142" stroke="#D1B07E" stroke-width="1.2" stroke-opacity="0.45"/>
+        </svg>
+      </div>
 
-          <div class="rounded-2xl bg-[#141A29] border border-white/[0.08] p-4 space-y-2">
-            <svg class="h-4 w-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/>
-            </svg>
-            <h2 class="font-display text-sm font-semibold text-white">Flexible Sharing</h2>
-            <p class="text-xs text-slate-400 leading-snug">Share view-only or editable links and collaborate</p>
-          </div>
+      <!-- Top-Left Brand Lockup (Horizontal) -->
+      <div class="auth-brand-desktop">
+        <svg viewBox="0 0 48 48" fill="none" class="auth-logo-svg-desktop" aria-hidden="true">
+          <path d="M9 9.5C9 7.567 10.567 6 12.5 6H31.5C33.433 6 35 7.567 35 9.5V29L27 37H12.5C10.567 37 9 35.433 9 33.5V9.5Z" fill="#FDE6B3" stroke="#3B2818" stroke-width="2.2" stroke-linejoin="round"/>
+          <path d="M9 10C9 7.79086 10.7909 6 13 6H31C33.2091 6 35 7.79086 35 10V13H9V10Z" fill="#F59E0B" stroke="#3B2818" stroke-width="2" stroke-linejoin="round"/>
+          <path d="M27 37V30.5C27 29.6716 27.6716 29 28.5 29H35L27 37Z" fill="#D97706" stroke="#3B2818" stroke-width="2" stroke-linejoin="round"/>
+          <path d="M14.5 19.5H27.5M14.5 25H23" stroke="#9A5416" stroke-width="1.9" stroke-linecap="round"/>
+          <g transform="rotate(42 34 31)">
+            <rect x="30.8" y="16" width="6.4" height="16" rx="2" fill="#D97706" stroke="#3B2818" stroke-width="2"/>
+            <path d="M30.8 32H37.2L34 40.5L30.8 32Z" fill="#FDE6B3" stroke="#3B2818" stroke-width="1.9" stroke-linejoin="round"/>
+            <path d="M34 34.5V40" stroke="#3B2818" stroke-width="1.4" stroke-linecap="round"/>
+            <circle cx="34" cy="34.2" r="1.1" fill="#3B2818"/>
+          </g>
+        </svg>
+        <span class="auth-brand-text-desktop font-display">NoteVault</span>
+      </div>
 
-          <div class="rounded-2xl bg-[#141A29] border border-white/[0.08] p-4 space-y-2">
-            <svg class="h-4 w-4 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>
-            </svg>
-            <h2 class="font-display text-sm font-semibold text-white">Instant Access</h2>
-            <p class="text-xs text-slate-400 leading-snug">Fast workspace loading on desktop and mobile</p>
-          </div>
-
-          <div class="rounded-2xl bg-[#141A29] border border-white/[0.08] p-4 space-y-2">
-            <svg class="h-4 w-4 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
-            </svg>
-            <h2 class="font-display text-sm font-semibold text-white">30-Day Recycle Bin</h2>
-            <p class="text-xs text-slate-400 leading-snug">Restore deleted notes anytime within 30 days</p>
-          </div>
+      <!-- Centerpiece Dynamic Illustration -->
+      <div class="auth-story-center">
+        <!-- Illustration 1: Open Lined Notebook + Fountain Pen (Login & Sign Up) -->
+        <div id="auth-art-notebook" class="auth-hero-art" aria-hidden="true">
+          <svg viewBox="0 0 260 220" fill="none" class="w-full h-full">
+            <path d="M90 29L84 18M104 24L103 12M118 27L124 16" stroke="#B4875E" stroke-width="1.9" stroke-linecap="round" stroke-opacity="0.72"/>
+            <path d="M52 94L55 102L63 105L55 108L52 116L49 108L41 105L49 102L52 94Z" fill="#F59E0B" fill-opacity="0.72" stroke="#3B2818" stroke-width="1.1" stroke-linejoin="round"/>
+            <path d="M204 140L206.5 146L212.5 148.5L206.5 151L204 157L201.5 151L195.5 148.5L201.5 146L204 140Z" fill="#F59E0B" fill-opacity="0.7" stroke="#3B2818" stroke-width="1.1" stroke-linejoin="round"/>
+            <path d="M196 52L197.8 56.2L202 58L197.8 59.8L196 64L194.2 59.8L190 58L194.2 56.2L196 52Z" fill="#D97706" fill-opacity="0.6"/>
+            <circle cx="44" cy="148" r="2.4" fill="#D97706" fill-opacity="0.65"/>
+            <circle cx="212" cy="102" r="2.1" fill="#D97706" fill-opacity="0.6"/>
+            <path d="M162 184L174 180M169 190L178 187" stroke="#B4875E" stroke-width="1.6" stroke-linecap="round" stroke-opacity="0.55"/>
+            <ellipse cx="128" cy="184" rx="76" ry="12" fill="#DEC49E" fill-opacity="0.58"/>
+            <g transform="rotate(-8 122 114)">
+              <rect x="44" y="54" width="156" height="114" rx="9" fill="#B96E2D" stroke="#3B2818" stroke-width="2.4"/>
+              <rect x="49" y="49" width="146" height="112" rx="6" fill="#ECD9BD" stroke="#3B2818" stroke-width="1.8"/>
+              <path d="M51 54C51 50.6863 53.6863 48 57 48H117C120.314 48 123 50.6863 123 54V156C123 153.239 120.761 151 118 151H56C53.2386 151 51 153.239 51 156V54Z" fill="#FFFBF2" stroke="#3B2818" stroke-width="2.2" stroke-linejoin="round"/>
+              <path d="M123 54C123 50.6863 125.686 48 129 48H189C192.314 48 195 50.6863 195 54V156C195 153.239 192.761 151 190 151H128C125.239 151 123 153.239 123 156V54Z" fill="#FFFDF8" stroke="#3B2818" stroke-width="2.2" stroke-linejoin="round"/>
+              <path d="M62 67H111M62 82H109M62 97H112M62 112H101M62 127H96" stroke="#A6886D" stroke-width="1.8" stroke-linecap="round" stroke-opacity="0.72"/>
+              <path d="M134 67H182M134 82H179M134 97H172" stroke="#A6886D" stroke-width="1.8" stroke-linecap="round" stroke-opacity="0.68"/>
+              <path d="M134 128C139 120 144 132 149 122C153 115 156 130 162 123C167 117 171 126 177 121" stroke="#5A331C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M107 151V178L114 172L121 178V151Z" fill="#D97706" stroke="#3B2818" stroke-width="1.9" stroke-linejoin="round"/>
+            </g>
+            <g transform="rotate(35 170 92)">
+              <path d="M161 28C161 22.4772 165.477 18 171 18C176.523 18 181 22.4772 181 28V104H161V28Z" fill="#D97706" stroke="#3B2818" stroke-width="2.2"/>
+              <rect x="160" y="36" width="22" height="5" rx="1.5" fill="#F59E0B" stroke="#3B2818" stroke-width="1.6"/>
+              <rect x="160" y="99" width="22" height="6" rx="1.5" fill="#F59E0B" stroke="#3B2818" stroke-width="1.6"/>
+              <path d="M162 105H180L176 127L171 141L166 127L162 105Z" fill="#FDE6B3" stroke="#3B2818" stroke-width="2" stroke-linejoin="round"/>
+              <path d="M171 117V140" stroke="#3B2818" stroke-width="1.7" stroke-linecap="round"/>
+              <circle cx="171" cy="116" r="2.2" fill="#3B2818"/>
+              <path d="M166 49V90" stroke="#FDE6B3" stroke-width="2" stroke-linecap="round" stroke-opacity="0.78"/>
+            </g>
+          </svg>
         </div>
-      </section>
 
-      <!-- Right Column (Desktop) / Primary Card (Mobile): Auth Card -->
-      <section class="lg:col-span-6 w-full max-w-[460px] mx-auto lg:ml-auto lg:mr-0">
-        <div class="rounded-2xl bg-[#141A29] border border-white/[0.09] p-6 sm:p-8 shadow-2xl shadow-black/50">
-          <div>
-            <h2 id="auth-card-title" class="font-display text-2xl font-bold text-white tracking-tight">Sign back in</h2>
-            <p id="auth-card-subtitle" class="mt-1.5 text-sm text-slate-400">
-              <span class="hidden sm:inline">Access your personal notes workspace</span>
-              <span class="sm:hidden">Access your notes</span>
-            </p>
+        <!-- Illustration 2: Open Notebook + Vintage Padlock & Key (Forgot Password & Reset) -->
+        <div id="auth-art-security" class="auth-hero-art hidden" aria-hidden="true">
+          <svg viewBox="0 0 260 220" fill="none" class="w-full h-full">
+            <!-- Motion rays & sparkles -->
+            <path d="M100 32L93 19M120 26L119 13M142 29L149 17M82 54L71 45" stroke="#B4875E" stroke-width="1.9" stroke-linecap="round" stroke-opacity="0.72"/>
+            <path d="M60 88L62.5 95L69.5 97.5L62.5 100L60 107L57.5 100L50.5 97.5L57.5 95L60 88Z" fill="#F59E0B" fill-opacity="0.76" stroke="#3B2818" stroke-width="1.1" stroke-linejoin="round"/>
+            <path d="M204 72L206.5 79L213.5 81.5L206.5 84L204 91L201.5 84L194.5 81.5L201.5 79L204 72Z" fill="#F59E0B" fill-opacity="0.72" stroke="#3B2818" stroke-width="1.1" stroke-linejoin="round"/>
+            <path d="M208 144L210 149L215 151L210 153L208 158L206 153L201 151L206 149L208 144Z" fill="#D97706" fill-opacity="0.62"/>
+            <circle cx="52" cy="142" r="2.4" fill="#D97706" fill-opacity="0.6"/>
+            <circle cx="191" cy="48" r="2.1" fill="#D97706" fill-opacity="0.58"/>
+
+            <!-- Ground shadow -->
+            <ellipse cx="130" cy="186" rx="76" ry="12" fill="#DEC49E" fill-opacity="0.58"/>
+
+            <!-- Open Notebook Base -->
+            <g transform="rotate(-11 124 148)">
+              <path d="M40 120C60 108 94 108 124 118C154 108 188 108 208 120L198 182C174 171 148 171 124 182C100 171 74 171 50 182L40 120Z" fill="#B96E2D" stroke="#3B2818" stroke-width="2.3" stroke-linejoin="round"/>
+              <path d="M46 116C68 105 96 105 124 116V174C98 163 72 163 52 174L46 116Z" fill="#FFFBF2" stroke="#3B2818" stroke-width="2" stroke-linejoin="round"/>
+              <path d="M124 116C152 105 180 105 202 116L196 174C176 163 150 163 124 174V116Z" fill="#FFFDF8" stroke="#3B2818" stroke-width="2" stroke-linejoin="round"/>
+              <path d="M60 129C76 124 94 124 111 129M59 143C76 138 94 138 111 143M58 157C76 152 94 152 111 157" stroke="#A6886D" stroke-width="1.6" stroke-linecap="round" stroke-opacity="0.65"/>
+              <path d="M137 129C154 124 172 124 188 129M137 143C154 138 172 138 188 143" stroke="#A6886D" stroke-width="1.6" stroke-linecap="round" stroke-opacity="0.62"/>
+              <path d="M124 116V178" stroke="#3B2818" stroke-width="1.8"/>
+            </g>
+
+            <!-- Vintage Padlock -->
+            <g transform="rotate(-7 124 96)">
+              <path d="M101 80V62C101 47.64 111.745 36 125 36C138.255 36 149 47.64 149 62V80" stroke="#3B2818" stroke-width="11" stroke-linecap="round"/>
+              <path d="M101 80V62C101 47.64 111.745 36 125 36C138.255 36 149 47.64 149 62V80" stroke="#E9D6BB" stroke-width="6.4" stroke-linecap="round"/>
+              <path d="M103 64C103 50.5 112.5 40 125 40" stroke="#FFFBF2" stroke-width="1.8" stroke-linecap="round" stroke-opacity="0.8"/>
+              <rect x="88" y="76" width="74" height="62" rx="12" fill="#F2BA63" stroke="#3B2818" stroke-width="2.5"/>
+              <rect x="94" y="82" width="62" height="50" rx="8" fill="#E8A23E" fill-opacity="0.55" stroke="#B46717" stroke-width="1.4"/>
+              <path d="M97 86H147" stroke="#FDE8BC" stroke-width="2.2" stroke-linecap="round" stroke-opacity="0.8"/>
+              <circle cx="125" cy="102" r="8.5" fill="#4A2D18" stroke="#3B2818" stroke-width="1.5"/>
+              <path d="M121.5 107L119.5 123H130.5L128.5 107H121.5Z" fill="#4A2D18" stroke="#3B2818" stroke-width="1.4" stroke-linejoin="round"/>
+              <circle cx="100" cy="127" r="2.2" fill="#9A5416"/>
+              <circle cx="150" cy="127" r="2.2" fill="#9A5416"/>
+            </g>
+
+            <!-- Vintage Ornate Key -->
+            <g transform="rotate(-44 166 132)">
+              <rect x="132" y="126.5" width="46" height="11" rx="4" fill="#F4C77B" stroke="#3B2818" stroke-width="2.2"/>
+              <path d="M140 137.5V147H146V137.5M149 137.5V145H155V137.5" fill="#E9A944" stroke="#3B2818" stroke-width="2" stroke-linejoin="round"/>
+              <circle cx="190" cy="132" r="16" fill="#F4C77B" stroke="#3B2818" stroke-width="2.3"/>
+              <circle cx="190" cy="132" r="6.8" fill="#FBF3E8" stroke="#3B2818" stroke-width="2"/>
+              <path d="M179 124C184 119 194 118 200 123" stroke="#FFF4DC" stroke-width="1.8" stroke-linecap="round"/>
+            </g>
+          </svg>
+        </div>
+
+        <h2 id="auth-story-heading" class="auth-story-heading font-display">
+          Start your note-taking<br />journey.
+        </h2>
+        <p id="auth-story-subtext" class="auth-story-subtext">
+          Create a free account to keep your<br />ideas organized and safe.
+        </p>
+      </div>
+
+      <div aria-hidden="true"></div>
+    </section>
+
+    <!-- Right Column (Desktop Pure White) / Single Screen (Mobile Warm Cream -> White) -->
+    <section class="auth-form-panel">
+      <div class="auth-form-inner">
+        <!-- Mobile Centered Stacked Brand Logo (<= 768px) -->
+        <div class="auth-brand-mobile">
+          <svg viewBox="0 0 48 48" fill="none" class="auth-logo-svg-mobile" aria-hidden="true">
+            <path d="M9 9.5C9 7.567 10.567 6 12.5 6H31.5C33.433 6 35 7.567 35 9.5V29L27 37H12.5C10.567 37 9 35.433 9 33.5V9.5Z" fill="#FDE6B3" stroke="#3B2818" stroke-width="2.2" stroke-linejoin="round"/>
+            <path d="M9 10C9 7.79086 10.7909 6 13 6H31C33.2091 6 35 7.79086 35 10V13H9V10Z" fill="#F59E0B" stroke="#3B2818" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M27 37V30.5C27 29.6716 27.6716 29 28.5 29H35L27 37Z" fill="#D97706" stroke="#3B2818" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M14.5 19.5H27.5M14.5 25H23" stroke="#9A5416" stroke-width="1.9" stroke-linecap="round"/>
+            <g transform="rotate(42 34 31)">
+              <rect x="30.8" y="16" width="6.4" height="16" rx="2" fill="#D97706" stroke="#3B2818" stroke-width="2"/>
+              <path d="M30.8 32H37.2L34 40.5L30.8 32Z" fill="#FDE6B3" stroke="#3B2818" stroke-width="1.9" stroke-linejoin="round"/>
+              <path d="M34 34.5V40" stroke="#3B2818" stroke-width="1.4" stroke-linecap="round"/>
+              <circle cx="34" cy="34.2" r="1.1" fill="#3B2818"/>
+            </g>
+          </svg>
+          <span class="auth-brand-text-mobile font-display">NoteVault</span>
+        </div>
+
+        <!-- Smart Logout Confirmation Pill (shown when ?logged_out=true) -->
+        <div id="auth-logout-pill" class="hidden auth-logout-pill" role="status">
+          <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20 6 9 17l-5-5"/>
+          </svg>
+          <span>Successfully logged out</span>
+        </div>
+
+        <!-- Centered Form Heading -->
+        <div class="auth-heading-block">
+          <h1 id="auth-card-title" class="auth-card-heading font-display">Create an Account</h1>
+          <p id="auth-card-subtitle" class="auth-card-sub">Sign up to start saving your notes</p>
+        </div>
+
+        <!-- VIEW B: LOGIN FORM (opened via "Login" link, ?view=login, or ?logged_out=true) -->
+        <form id="login-form" novalidate class="hidden auth-form-stack">
+          <div class="auth-field-group">
+            <label for="login-email" class="auth-field-label">
+              <span class="auth-desktop-inline">Email Address</span>
+              <span class="auth-mobile-inline">Email</span>
+            </label>
+            <input id="login-email" type="email" autocomplete="username" placeholder="name@example.com" class="auth-field-input" />
           </div>
 
-          <!-- 2-Tab Segmented Switcher (Login | Sign Up) -->
-          <div id="auth-tablist" class="mt-6 grid grid-cols-2 rounded-xl bg-[#0D121D] border border-white/[0.07] p-1" role="tablist" aria-label="Authentication options">
-            <button type="button" role="tab" id="tab-login" aria-selected="true" class="rounded-lg py-2 text-xs sm:text-sm font-semibold transition-all whitespace-nowrap min-h-[40px] bg-[#1E273D] text-white shadow-sm">
+          <div class="auth-field-group">
+            <label for="login-password" class="auth-field-label">Password</label>
+            <div class="relative">
+              <input id="login-password" type="password" autocomplete="current-password" placeholder="••••••••" class="auth-field-input auth-field-password" />
+              <button type="button" id="toggle-password-btn" aria-label="Show password" aria-pressed="false" class="auth-eye-btn">
+                <svg id="eye-icon" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/>
+                  <circle cx="12" cy="12" r="3"/>
+                </svg>
+              </button>
+            </div>
+            <div class="auth-forgot-row">
+              <button type="button" id="open-forgot-btn" class="auth-link-btn auth-forgot-inline whitespace-nowrap">
+                Forgot Password?
+              </button>
+            </div>
+          </div>
+
+          <button id="login-submit-btn" type="submit" aria-busy="false" class="auth-primary-btn">
+            <svg id="login-submit-spinner" class="hidden h-4 w-4 animate-spin shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
+              <path class="opacity-95" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V1a11 11 0 0 0-11 11h3z"></path>
+            </svg>
+            <span id="login-submit-label">Login</span>
+          </button>
+
+          <div class="auth-divider" role="separator">
+            <span>Or continue with</span>
+          </div>
+
+          <button id="auth-google-btn" type="button" class="auth-google-btn">
+            <svg class="h-[18px] w-[18px] shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#EA4335" d="M12 5.04c1.68 0 3.19.58 4.38 1.71l3.27-3.27C17.66 1.62 15.08.5 12 .5 7.42.5 3.47 3.13 1.56 6.96l3.82 2.96C6.28 7.06 8.9 5.04 12 5.04z"/>
+              <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58l3.7 2.87c2.16-1.99 3.72-4.93 3.72-8.69z"/>
+              <path fill="#FBBC05" d="M5.38 14.08c-.23-.69-.36-1.43-.36-2.08s.13-1.39.36-2.08L1.56 6.96A11.45 11.45 0 0 0 .5 12c0 1.84.44 3.58 1.06 5.04l3.82-2.96z"/>
+              <path fill="#34A853" d="M12 23.5c3.24 0 5.95-1.07 7.93-2.91l-3.7-2.87c-1.08.72-2.45 1.15-4.23 1.15-3.1 0-5.72-2.02-6.62-4.88L1.56 17.04C3.47 20.87 7.42 23.5 12 23.5z"/>
+            </svg>
+            <span>Continue with Google</span>
+          </button>
+
+          <div class="auth-footer-links">
+            <p class="auth-footer-line">
+              Don't have an account?
+              <button type="button" id="tab-signup" class="auth-link-btn auth-signup-inline whitespace-nowrap">
+                Sign Up
+              </button>
+            </p>
+            <button type="button" id="open-forgot-footer-btn" class="auth-link-btn auth-forgot-inline whitespace-nowrap">
+              Forgot Password?
+            </button>
+          </div>
+        </form>
+
+        <!-- VIEW A: 2-STEP SIGN UP (DEFAULT LANDING VIEW) -->
+        <form id="signup-form" novalidate class="auth-form-stack auth-form-compact">
+          <div class="auth-field-group">
+            <label for="signup-name" class="auth-field-label">Full Name</label>
+            <input id="signup-name" type="text" required aria-required="true" autocomplete="name" placeholder="Rahul Sharma" class="auth-field-input" />
+          </div>
+
+          <div class="auth-field-group">
+            <div class="auth-label-row">
+              <label for="signup-email" class="auth-field-label">Email Address</label>
+              <button type="button" id="signup-edit-email-btn" class="hidden auth-link-btn auth-change-btn">
+                Edit
+              </button>
+            </div>
+            <input id="signup-email" type="email" required aria-required="true" autocomplete="email" placeholder="name@example.com" class="auth-field-input" />
+          </div>
+
+          <div class="auth-field-group">
+            <label for="signup-password" class="auth-field-label">Create Password</label>
+            <div class="relative">
+              <input id="signup-password" type="password" required aria-required="true" autocomplete="new-password" placeholder="••••••••" class="auth-field-input auth-field-password" />
+              <button type="button" id="toggle-signup-password-btn" aria-label="Show password" aria-pressed="false" class="auth-eye-btn">
+                <svg id="signup-password-eye-icon" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/>
+                  <circle cx="12" cy="12" r="3"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- STEP 1 Primary Button (Hidden in Step 2) -->
+          <button id="signup-submit-btn" type="submit" aria-busy="false" class="auth-primary-btn">
+            <svg id="signup-submit-spinner" class="hidden h-4 w-4 animate-spin shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
+              <path class="opacity-95" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V1a11 11 0 0 0-11 11h3z"></path>
+            </svg>
+            <svg id="signup-submit-check" class="hidden h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10" opacity="0.3"></circle>
+              <path class="signup-check-path" d="m7.5 12.5 3 3 6-6.5"></path>
+            </svg>
+            <span id="signup-submit-label">Create Account</span>
+          </button>
+
+          <!-- STEP 2: 6-Digit Email OTP Panel (Revealed ONLY after send_signup_otp succeeds) -->
+          <div id="signup-otp-step2" class="hidden auth-otp-step2">
+            <div class="auth-field-group">
+              <span class="auth-otp-label">Enter 6-Digit Verification Code</span>
+              <div id="signup-otp-grid" class="auth-otp-grid" role="group" aria-label="Enter 6-digit verification code">
+                <input type="text" inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="Sign up OTP digit 1" class="auth-otp-box" data-signup-otp-idx="0" />
+                <input type="text" inputmode="numeric" maxlength="1" aria-label="Sign up OTP digit 2" class="auth-otp-box" data-signup-otp-idx="1" />
+                <input type="text" inputmode="numeric" maxlength="1" aria-label="Sign up OTP digit 3" class="auth-otp-box" data-signup-otp-idx="2" />
+                <input type="text" inputmode="numeric" maxlength="1" aria-label="Sign up OTP digit 4" class="auth-otp-box" data-signup-otp-idx="3" />
+                <input type="text" inputmode="numeric" maxlength="1" aria-label="Sign up OTP digit 5" class="auth-otp-box" data-signup-otp-idx="4" />
+                <input type="text" inputmode="numeric" maxlength="1" aria-label="Sign up OTP digit 6" class="auth-otp-box" data-signup-otp-idx="5" />
+              </div>
+            </div>
+
+            <button id="signup-verify-otp-btn" type="button" aria-busy="false" class="auth-primary-btn">
+              <svg id="signup-verify-spinner" class="hidden h-4 w-4 animate-spin shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
+                <path class="opacity-95" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V1a11 11 0 0 0-11 11h3z"></path>
+              </svg>
+              <span id="signup-verify-label">Verify OTP &amp; Create Account</span>
+            </button>
+
+            <div class="auth-resend-block">
+              <p class="auth-resend-line">
+                <span id="signup-resend-countdown">Resend OTP in <strong class="auth-resend-timer">00:30</strong></span>
+                <button type="button" id="signup-resend-btn" class="hidden auth-link-btn auth-resend-btn">
+                  Resend OTP
+                </button>
+              </p>
+              <p class="auth-otp-hint">(OTP valid for 5 mins)</p>
+            </div>
+          </div>
+
+          <!-- Social Block (Hidden during Step 2 for strict zero-scroll) -->
+          <div id="signup-social-block" class="auth-social-block">
+            <div class="auth-divider" role="separator">
+              <span>Or continue with</span>
+            </div>
+
+            <button id="auth-google-signup-btn" type="button" class="auth-google-btn">
+              <svg class="h-[18px] w-[18px] shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#EA4335" d="M12 5.04c1.68 0 3.19.58 4.38 1.71l3.27-3.27C17.66 1.62 15.08.5 12 .5 7.42.5 3.47 3.13 1.56 6.96l3.82 2.96C6.28 7.06 8.9 5.04 12 5.04z"/>
+                <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58l3.7 2.87c2.16-1.99 3.72-4.93 3.72-8.69z"/>
+                <path fill="#FBBC05" d="M5.38 14.08c-.23-.69-.36-1.43-.36-2.08s.13-1.39.36-2.08L1.56 6.96A11.45 11.45 0 0 0 .5 12c0 1.84.44 3.58 1.06 5.04l3.82-2.96z"/>
+                <path fill="#34A853" d="M12 23.5c3.24 0 5.95-1.07 7.93-2.91l-3.7-2.87c-1.08.72-2.45 1.15-4.23 1.15-3.1 0-5.72-2.02-6.62-4.88L1.56 17.04C3.47 20.87 7.42 23.5 12 23.5z"/>
+              </svg>
+              <span>Continue with Google</span>
+            </button>
+          </div>
+
+          <p class="auth-footer-line text-center">
+            Already have an account?
+            <button type="button" id="tab-login" class="auth-link-btn auth-signup-inline whitespace-nowrap">
               Login
             </button>
-            <button type="button" role="tab" id="tab-signup" aria-selected="false" class="rounded-lg py-2 text-xs sm:text-sm font-semibold transition-all whitespace-nowrap min-h-[40px] text-slate-400 hover:text-white">
-              Sign Up
-            </button>
+          </p>
+        </form>
+
+        <!-- VIEW C: 2-STEP OTP FORGOT PASSWORD FORM -->
+        <form id="forgot-form" novalidate class="hidden auth-form-stack">
+          <div class="auth-field-group">
+            <div class="auth-label-row">
+              <label for="forgot-email" class="auth-field-label">Email Address</label>
+              <button type="button" id="forgot-change-email-btn" class="hidden auth-link-btn auth-change-btn">
+                Change
+              </button>
+            </div>
+            <input id="forgot-email" type="email" required aria-required="true" autocomplete="email" placeholder="name@example.com" class="auth-field-input" />
           </div>
 
-          <!-- 1. LOGIN FORM -->
-          <form id="login-form" novalidate class="mt-6 space-y-4">
-            <div>
-              <label for="login-email" class="block text-xs font-medium text-slate-300 mb-2">Email or Username</label>
-              <input id="login-email" type="text" autocomplete="username" placeholder="demo@keepnotes.in" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-4 py-3 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[46px]" />
+          <button id="forgot-send-otp-btn" type="button" aria-busy="false" class="auth-primary-btn">
+            <svg id="forgot-send-spinner" class="hidden h-4 w-4 animate-spin shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
+              <path class="opacity-95" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V1a11 11 0 0 0-11 11h3z"></path>
+            </svg>
+            <span id="forgot-send-label">Send OTP</span>
+          </button>
+
+          <!-- STEP 2: Revealed ONLY after Send OTP succeeds -->
+          <div id="forgot-step2-panel" class="hidden auth-otp-step2">
+            <div class="auth-otp-grid" role="group" aria-label="Enter 6-digit OTP">
+              <input type="text" inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="OTP digit 1" class="auth-otp-box" data-otp-idx="0" />
+              <input type="text" inputmode="numeric" maxlength="1" aria-label="OTP digit 2" class="auth-otp-box" data-otp-idx="1" />
+              <input type="text" inputmode="numeric" maxlength="1" aria-label="OTP digit 3" class="auth-otp-box" data-otp-idx="2" />
+              <input type="text" inputmode="numeric" maxlength="1" aria-label="OTP digit 4" class="auth-otp-box" data-otp-idx="3" />
+              <input type="text" inputmode="numeric" maxlength="1" aria-label="OTP digit 5" class="auth-otp-box" data-otp-idx="4" />
+              <input type="text" inputmode="numeric" maxlength="1" aria-label="OTP digit 6" class="auth-otp-box" data-otp-idx="5" />
             </div>
 
-            <div>
-              <div class="flex items-center justify-between gap-2 mb-2">
-                <label for="login-password" class="block text-xs font-medium text-slate-300">Password</label>
-                <button type="button" id="open-forgot-btn" class="text-xs font-medium text-indigo-400 hover:text-indigo-300 transition-colors whitespace-nowrap">
-                  Forgot Password?
+            <button id="forgot-verify-otp-btn" type="submit" aria-busy="false" class="auth-verify-btn">
+              <svg id="forgot-verify-spinner" class="hidden h-4 w-4 animate-spin shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
+                <path class="opacity-95" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V1a11 11 0 0 0-11 11h3z"></path>
+              </svg>
+              <span id="forgot-verify-label">Verify OTP</span>
+            </button>
+
+            <div class="auth-resend-block">
+              <p class="auth-resend-line">
+                <span id="forgot-resend-countdown">Resend OTP in <strong class="auth-resend-timer">00:30</strong></span>
+                <button type="button" id="forgot-resend-btn" class="hidden auth-link-btn auth-resend-btn">
+                  Resend OTP
                 </button>
-              </div>
-              <div class="relative">
-                <input id="login-password" type="password" autocomplete="current-password" placeholder="••••••••" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-4 py-3 pr-11 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[46px]" />
-                <button type="button" id="toggle-password-btn" aria-label="Show password" class="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg p-2 text-slate-400 hover:text-white transition-colors">
-                  <svg id="eye-icon" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/>
-                    <circle cx="12" cy="12" r="3"/>
-                  </svg>
-                </button>
-              </div>
+              </p>
+              <p class="auth-otp-hint">OTP valid for 5 mins</p>
             </div>
-
-            <button id="login-submit-btn" type="submit" aria-busy="false" class="mt-2 w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] px-4 py-3 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-80 disabled:cursor-wait shadow-lg shadow-[#5E5CE6]/25 transition-all min-h-[46px]">
-              <svg id="login-submit-spinner" class="hidden h-4 w-4 animate-spin shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
-                <path class="opacity-95" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V1a11 11 0 0 0-11 11h3z"></path>
-              </svg>
-              <span id="login-submit-label">Sign In</span>
-              <svg id="login-submit-arrow" class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>
-              </svg>
-            </button>
-          </form>
-
-          <!-- 2. SIGN UP FORM -->
-          <form id="signup-form" novalidate class="hidden mt-6 space-y-4">
-            <div>
-              <label for="signup-name" class="block text-xs font-medium text-slate-300 mb-2">Full Name <span class="text-rose-500 font-semibold" aria-hidden="true">*</span></label>
-              <input id="signup-name" type="text" required aria-required="true" autocomplete="name" placeholder="Priya Nair" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-4 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
-            </div>
-
-            <div>
-              <label for="signup-email" class="block text-xs font-medium text-slate-300 mb-2">Email <span class="text-rose-500 font-semibold" aria-hidden="true">*</span></label>
-              <input id="signup-email" type="email" required aria-required="true" autocomplete="email" placeholder="priya@company.in" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-4 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
-            </div>
-
-            <div>
-              <label for="signup-username" class="block text-xs font-medium text-slate-300 mb-2">Username <span class="text-rose-500 font-semibold" aria-hidden="true">*</span></label>
-              <input id="signup-username" type="text" required aria-required="true" autocomplete="username" autocapitalize="none" spellcheck="false" minlength="3" maxlength="30" placeholder="priya_nair" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-4 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label for="signup-password" class="block text-xs font-medium text-slate-300 mb-2">Password (min 6) <span class="text-rose-500 font-semibold" aria-hidden="true">*</span></label>
-                <div class="relative">
-                  <input id="signup-password" type="password" required aria-required="true" autocomplete="new-password" placeholder="••••••••" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 pr-11 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
-                  <button type="button" id="toggle-signup-password-btn" aria-label="Show password" class="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg p-2 text-slate-400 hover:text-white transition-colors">
-                    <svg id="signup-password-eye-icon" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/>
-                      <circle cx="12" cy="12" r="3"/>
-                    </svg>
-                  </button>
-                </div>
-              </div>
-              <div>
-                <label for="signup-pin" class="block text-xs font-medium text-slate-300 mb-2">4-Digit Security PIN <span class="text-rose-500 font-semibold" aria-hidden="true">*</span></label>
-                <input id="signup-pin" type="password" required aria-required="true" inputmode="numeric" maxlength="4" placeholder="4821" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 text-sm font-mono tabular-nums text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
-              </div>
-            </div>
-
-            <p class="text-xs text-slate-400">
-              Your 4-digit PIN is SHA-256 hashed and used for password recovery.
-            </p>
-
-            <button id="signup-submit-btn" type="submit" aria-busy="false" class="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] px-4 py-3 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-85 disabled:cursor-wait shadow-lg shadow-[#5E5CE6]/25 transition-all duration-300 min-h-[46px]">
-              <svg id="signup-submit-spinner" class="hidden h-4 w-4 animate-spin shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
-                <path class="opacity-95" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V1a11 11 0 0 0-11 11h3z"></path>
-              </svg>
-              <svg id="signup-submit-check" class="hidden h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="10" opacity="0.3"></circle>
-                <path class="signup-check-path" d="m7.5 12.5 3 3 6-6.5"></path>
-              </svg>
-              <span id="signup-submit-label">Create Account</span>
-              <svg id="signup-submit-arrow" class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>
-              </svg>
-            </button>
-          </form>
-
-          <!-- 3. FORGOT PASSWORD FORM -->
-          <form id="forgot-form" novalidate class="hidden mt-6 space-y-4">
-            <div>
-              <label for="forgot-email" class="block text-xs font-medium text-slate-300 mb-2">Registered Email or Username <span class="text-rose-500 font-semibold" aria-hidden="true">*</span></label>
-              <input id="forgot-email" type="text" required aria-required="true" placeholder="you@company.in" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-4 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label for="forgot-pin" class="block text-xs font-medium text-slate-300 mb-2">4-Digit Security PIN <span class="text-rose-500 font-semibold" aria-hidden="true">*</span></label>
-                <input id="forgot-pin" type="password" required aria-required="true" inputmode="numeric" maxlength="4" placeholder="1234" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 text-sm font-mono tabular-nums text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
-              </div>
-              <div>
-                <label for="forgot-newpass" class="block text-xs font-medium text-slate-300 mb-2">New Password (min 6) <span class="text-rose-500 font-semibold" aria-hidden="true">*</span></label>
-                <div class="relative">
-                  <input id="forgot-newpass" type="password" required aria-required="true" autocomplete="new-password" placeholder="••••••••" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 pr-11 text-sm text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none focus:ring-2 focus:ring-[#6366F1]/25 min-h-[44px]" />
-                  <button type="button" id="toggle-forgot-newpass-btn" aria-label="Show new password" class="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg p-2 text-slate-400 hover:text-white transition-colors">
-                    <svg id="forgot-newpass-eye-icon" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/>
-                      <circle cx="12" cy="12" r="3"/>
-                    </svg>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <button id="forgot-submit-btn" type="submit" aria-busy="false" class="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] px-4 py-3 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-85 disabled:cursor-wait shadow-lg shadow-[#5E5CE6]/25 transition-all duration-300 min-h-[46px]">
-              <svg id="forgot-submit-spinner" class="hidden h-4 w-4 animate-spin shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
-                <path class="opacity-95" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V1a11 11 0 0 0-11 11h3z"></path>
-              </svg>
-              <svg id="forgot-submit-check" class="hidden h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="10" opacity="0.3"></circle>
-                <path class="forgot-check-path" d="m7.5 12.5 3 3 6-6.5"></path>
-              </svg>
-              <span id="forgot-submit-label">Verify PIN &amp; Update Password</span>
-            </button>
-
-            <button type="button" id="back-to-login-btn" class="w-full inline-flex items-center justify-center gap-1.5 py-2 text-xs font-medium text-slate-400 hover:text-white transition-colors">
-              <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>
-              </svg>
-              <span>Back to Login</span>
-            </button>
-          </form>
-        </div>
-      </section>
-
-      <!-- Mobile Bottom Compact Feature Summary Card -->
-      <section class="lg:hidden rounded-2xl bg-[#141A29] border border-white/[0.08] p-4 space-y-3">
-        <h2 class="font-display text-sm font-bold text-white">Built for fast, private notes</h2>
-        <div class="grid grid-cols-2 gap-2">
-          <div class="flex items-center gap-2 rounded-xl bg-[#0E1320] border border-white/[0.07] px-3 py-2 text-xs font-medium text-slate-300">
-            <svg class="h-3.5 w-3.5 text-indigo-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-            <span>Private</span>
           </div>
-          <div class="flex items-center gap-2 rounded-xl bg-[#0E1320] border border-white/[0.07] px-3 py-2 text-xs font-medium text-slate-300">
-            <svg class="h-3.5 w-3.5 text-emerald-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/></svg>
-            <span>Easy Sharing</span>
+
+          <button type="button" id="back-to-login-btn" class="auth-back-link">
+            &larr; Back to Login
+          </button>
+        </form>
+
+        <!-- VIEW D: CREATE NEW PASSWORD FORM -->
+        <form id="reset-new-form" novalidate class="hidden auth-form-stack">
+          <div class="auth-field-group">
+            <label for="reset-new-password" class="auth-field-label">New Password</label>
+            <div class="relative">
+              <input id="reset-new-password" type="password" required aria-required="true" autocomplete="new-password" placeholder="••••••••" class="auth-field-input auth-field-password" />
+              <button type="button" id="toggle-reset-new-btn" aria-label="Show new password" aria-pressed="false" class="auth-eye-btn">
+                <svg id="reset-new-eye-icon" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/>
+                  <circle cx="12" cy="12" r="3"/>
+                </svg>
+              </button>
+            </div>
           </div>
-          <div class="flex items-center gap-2 rounded-xl bg-[#0E1320] border border-white/[0.07] px-3 py-2 text-xs font-medium text-slate-300">
-            <svg class="h-3.5 w-3.5 text-amber-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></svg>
-            <span>Fast Load</span>
+
+          <div class="auth-field-group">
+            <label for="reset-confirm-password" class="auth-field-label">Confirm Password</label>
+            <div class="relative">
+              <input id="reset-confirm-password" type="password" required aria-required="true" autocomplete="new-password" placeholder="••••••••" class="auth-field-input auth-field-password" />
+              <button type="button" id="toggle-reset-confirm-btn" aria-label="Show confirm password" aria-pressed="false" class="auth-eye-btn">
+                <svg id="reset-confirm-eye-icon" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/>
+                  <circle cx="12" cy="12" r="3"/>
+                </svg>
+              </button>
+            </div>
           </div>
-          <div class="flex items-center gap-2 rounded-xl bg-[#0E1320] border border-white/[0.07] px-3 py-2 text-xs font-medium text-slate-300">
-            <svg class="h-3.5 w-3.5 text-sky-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-            <span>30-Day Bin</span>
-          </div>
-        </div>
-      </section>
-    </div>
+
+          <button id="reset-update-btn" type="submit" aria-busy="false" class="auth-primary-btn">
+            <svg id="reset-update-spinner" class="hidden h-4 w-4 animate-spin shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
+              <path class="opacity-95" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V1a11 11 0 0 0-11 11h3z"></path>
+            </svg>
+            <span id="reset-update-label">Update Password</span>
+          </button>
+
+          <button type="button" id="reset-back-to-login-btn" class="auth-back-link">
+            &larr; Back to Login
+          </button>
+        </form>
+      </div>
+    </section>
   </main>
 
   <!-- ==================== SIGNED-IN WORKSPACE (DARK BENTO PRO LAYOUT) ==================== -->
@@ -2278,12 +2476,12 @@
   <!-- Top-Right Floating Notification Center -->
   <div id="notification-center" aria-label="Notifications" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-[70] flex flex-col items-end gap-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:max-w-[360px] pointer-events-none"></div>
 
-  <script src="./js/auth-session.js?v=116"></script>
-  <script src="./js/pwa.js?v=116"></script>
-  <script src="./js/workspace-utils.js?v=116"></script>
-  <script src="./js/note-backgrounds.js?v=116"></script>
-  <script type="module" src="./js/drive-upload.js?v=116"></script>
-  <script src="./js/script.js?v=116"></script>
+  <script src="./js/auth-session.js?v=122"></script>
+  <script src="./js/pwa.js?v=122"></script>
+  <script src="./js/workspace-utils.js?v=122"></script>
+  <script src="./js/note-backgrounds.js?v=122"></script>
+  <script type="module" src="./js/drive-upload.js?v=122"></script>
+  <script src="./js/script.js?v=122"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {

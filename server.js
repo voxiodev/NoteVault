@@ -357,6 +357,11 @@ app.get('/share/:token', (req, res) => {
   res.redirect(302, '/?share=' + encodeURIComponent(req.params.token || ''));
 });
 
+app.get('/notevault-login.html', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-cache');
+  res.sendFile(path.join(__dirname, 'notevault-login.html'));
+});
+
 app.get(['/', '/index.html'], (_req, res) => {
   res.setHeader('Cache-Control', 'no-cache');
   res.sendFile(path.join(__dirname, 'index.html'));
