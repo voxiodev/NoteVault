@@ -693,6 +693,81 @@ html.auth-white #offline-banner {
   background-color: #fffcf6;
 }
 
+.profile-otp-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (min-width: 640px) {
+  .profile-otp-grid {
+    gap: 10px;
+  }
+}
+
+.profile-otp-box {
+  width: 100%;
+  aspect-ratio: 1 / 1.05;
+  max-height: 52px;
+  text-align: center;
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  border-radius: 11px;
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  background-color: #0d121d;
+  color: #f8fafc;
+  transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+}
+
+.profile-otp-box:focus {
+  outline: none;
+  border-color: #6366f1;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.25);
+}
+
+.profile-otp-box.is-filled {
+  border-color: #818cf8;
+  background-color: #141c2f;
+}
+
+html.light-mode .profile-otp-box {
+  border-color: #cbd5e1;
+  background-color: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+html.light-mode .profile-otp-box:focus {
+  border-color: #4f46e5;
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.16);
+}
+
+html.light-mode .profile-otp-box.is-filled {
+  border-color: #6366f1;
+  background-color: #eef2ff;
+}
+
+.del-acct-otp-box:focus {
+  border-color: #f43f5e;
+  box-shadow: 0 0 0 3px rgba(244, 63, 94, 0.25);
+}
+
+.del-acct-otp-box.is-filled {
+  border-color: #fb7185;
+  background-color: #211520;
+}
+
+html.light-mode .del-acct-otp-box:focus {
+  border-color: #e11d48;
+  box-shadow: 0 0 0 3px rgba(225, 29, 72, 0.16);
+}
+
+html.light-mode .del-acct-otp-box.is-filled {
+  border-color: #e11d48;
+  background-color: #fff1f2;
+}
+
 .auth-verify-btn {
   width: 100%;
   display: inline-flex;
@@ -2876,17 +2951,43 @@ html.light-mode .profile-subpage-card.profile-subpage-danger {
   border-color: rgba(225, 29, 72, 0.32) !important;
 }
 
-html.light-mode #profile-copy-email-btn {
+html.light-mode #profile-copy-email-btn,
+html.light-mode #profile-email-otp-cancel-btn {
   background-color: #f8fafc !important;
   border-color: #cbd5e1 !important;
   color: #0f172a !important;
 }
 
-html.light-mode #profile-copy-email-btn:hover {
+html.light-mode #profile-copy-email-btn:hover,
+html.light-mode #profile-email-otp-cancel-btn:hover {
   background-color: #e2e8f0 !important;
 }
 
+html.light-mode #profile-email-otp-step {
+  background-color: #f8fafc !important;
+  border-color: #c7d2fe !important;
+}
+
+html.light-mode #profile-email-otp-target,
+html.light-mode #profile-email-resend-countdown strong,
+html.light-mode #profile-email-resend-btn,
+html.light-mode #profile-email-edit-btn {
+  color: #4f46e5 !important;
+}
+
+html.light-mode #del-acct-otp-step {
+  background-color: #fff5f5 !important;
+  border-color: #fecdd3 !important;
+}
+
+html.light-mode #del-acct-otp-target,
+html.light-mode #del-acct-resend-countdown strong,
+html.light-mode #del-acct-resend-btn {
+  color: #e11d48 !important;
+}
+
 html.light-mode #profile-edit-save-btn,
+html.light-mode #profile-verify-otp-save-btn,
 html.light-mode #change-pass-submit-btn,
 html.light-mode #change-username-submit-btn,
 html.light-mode #del-acct-next-btn,
@@ -2895,11 +2996,11 @@ html.light-mode #del-acct-confirm-yes-btn {
 }
 
 html.light-mode #profile-subpage-panel button[id$="-cancel-btn"] {
-  color: #475569 !important;
+  color: #334155 !important;
 }
 
 html.light-mode #profile-subpage-panel button[id$="-cancel-btn"]:hover {
-  background-color: #f1f5f9 !important;
+  background-color: #e2e8f0 !important;
   color: #0f172a !important;
 }
 

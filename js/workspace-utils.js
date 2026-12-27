@@ -1485,6 +1485,37 @@
     return ownedSig + "\x1d" + sharedSig;
   }
 
+  function normalizeProfileEmail(email) {
+    return String(email || "").trim().toLowerCase();
+  }
+
+  function isValidEmailAddress(email) {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeProfileEmail(email));
+  }
+
+  function shouldRequireProfileEmailOtp(oldEmail, newEmail) {
+    const prev = normalizeProfileEmail(oldEmail);
+    const next = normalizeProfileEmail(newEmail);
+    if (!next) return false;
+    return next !== prev;
+  }
+
+  function isCompleteSixDigitOtp(otp) {
+    return /^\d{6}$/.test(String(otp || "").trim());
+  }
+
+  function matchesSignedInIdentifier(sessionObj, identifier) {
+    if (!sessionObj || typeof sessionObj !== "object") return false;
+    const raw = String(identifier || "").trim().toLowerCase();
+    if (!raw) return false;
+    const normalizedHandle = raw.replace(/^@+/, "");
+    const sessionEmail = String(sessionObj.email || "").trim().toLowerCase();
+    const sessionUsername = String(sessionObj.username || "").trim().replace(/^@+/, "").toLowerCase();
+    if (sessionEmail && raw === sessionEmail) return true;
+    if (sessionUsername && normalizedHandle === sessionUsername) return true;
+    return false;
+  }
+
   return {
     DEFAULT_STORAGE_QUOTA_BYTES: DEFAULT_STORAGE_QUOTA_BYTES,
     TRASH_RETENTION_DAYS: TRASH_RETENTION_DAYS,
@@ -1555,6 +1586,11 @@
     formatIndianMobileInput: formatIndianMobileInput,
     normalizeIndianMobileForSave: normalizeIndianMobileForSave,
     computeNotesListSignature: computeNotesListSignature,
-    computeSharesSignature: computeSharesSignature
+    computeSharesSignature: computeSharesSignature,
+    normalizeProfileEmail: normalizeProfileEmail,
+    isValidEmailAddress: isValidEmailAddress,
+    shouldRequireProfileEmailOtp: shouldRequireProfileEmailOtp,
+    isCompleteSixDigitOtp: isCompleteSixDigitOtp,
+    matchesSignedInIdentifier: matchesSignedInIdentifier
   };
 });

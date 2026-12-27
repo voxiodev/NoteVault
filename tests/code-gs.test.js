@@ -104,7 +104,8 @@ function createGasSandbox() {
     PropertiesService: {
       getScriptProperties: () => ({
         getProperty: (k) => (propsStore.has(k) ? propsStore.get(k) : null),
-        setProperty: (k, v) => { propsStore.set(k, String(v)); }
+        setProperty: (k, v) => { propsStore.set(k, String(v)); },
+        deleteProperty: (k) => { propsStore.delete(k); }
       })
     },
     CacheService: {
@@ -210,6 +211,14 @@ function createGasSandbox() {
       throw new Error("UrlFetchApp mock not configured");
     }
   };
+  const sentEmails = [];
+  sandbox.MailApp = {
+    getRemainingDailyQuota: () => 100,
+    sendEmail: (opts) => {
+      sentEmails.push(opts);
+    }
+  };
+
   sandbox.Logger = {
     log: (msg) => logs.push(String(msg))
   };
@@ -242,6 +251,7 @@ function createGasSandbox() {
     propsStore,
     logs,
     driveFiles,
+    sentEmails,
     setUrlFetchHandler: (fn) => { urlFetchHandler = fn; }
   };
 }
@@ -481,47 +491,90 @@ test("Code.gs update_profile updates name and email/username, blocks duplicates,
     publicToken: "share_tok_profile_update_01"
   });
 
-  // Reject duplicate email
-  const dupRes = gas.callPost({
+  // Name-only update succeeds directly WITHOUT sending any OTP email
+  const nameOnlyRes = gas.callPost({
     action: "update_profile",
     userId: alice.userId,
     sessionToken: alice.sessionToken,
-    fullName: "Alice New",
-    email: "bob@example.com"
+    fullName: "Alice Renamed",
+    email: "alice@example.com"
   });
-  assert.equal(dupRes.success, false);
-  assert.match(dupRes.message, /already exists/i);
+  assert.equal(nameOnlyRes.success, true);
+  assert.equal(nameOnlyRes.data.fullName, "Alice Renamed");
+  assert.equal(nameOnlyRes.data.email, "alice@example.com");
+  assert.equal(gas.sentEmails.length, 0);
 
-  // Reject too-short email/username
-  const shortRes = gas.callPost({
+  // Direct update_profile with a changed email is blocked with OTP_REQUIRED
+  const unverifiedEmailRes = gas.callPost({
     action: "update_profile",
     userId: alice.userId,
     sessionToken: alice.sessionToken,
-    fullName: "Alice New",
-    email: "ab"
+    fullName: "Alice Renamed",
+    email: "alice.new@example.com"
   });
-  assert.equal(shortRes.success, false);
+  assert.equal(unverifiedEmailRes.success, false);
+  assert.equal(unverifiedEmailRes.code, "OTP_REQUIRED");
 
-  // Valid update to username
-  const updRes = gas.callPost({
-    action: "update_profile",
+  // Reject duplicate email on send_profile_email_otp
+  const dupOtpRes = gas.callPost({
+    action: "send_profile_email_otp",
     userId: alice.userId,
     sessionToken: alice.sessionToken,
     fullName: "Alice New",
-    email: "Alice_User"
+    newEmail: "bob@example.com"
   });
-  assert.equal(updRes.success, true);
-  assert.equal(updRes.data.fullName, "Alice New");
-  assert.equal(updRes.data.email, "alice_user");
+  assert.equal(dupOtpRes.success, false);
+  assert.equal(dupOtpRes.code, "EMAIL_EXISTS");
+  assert.equal(gas.sentEmails.length, 0);
 
-  // Old email cannot log in; new username can log in
+  // Send 6-digit OTP to valid new email
+  const sendOtpRes = gas.callPost({
+    action: "send_profile_email_otp",
+    userId: alice.userId,
+    sessionToken: alice.sessionToken,
+    fullName: "Alice New",
+    newEmail: "alice.new@example.com"
+  });
+  assert.equal(sendOtpRes.success, true);
+  assert.equal(gas.sentEmails.length, 1);
+  assert.equal(gas.sentEmails[0].to, "alice.new@example.com");
+  const otpMatch = String(gas.sentEmails[0].body || "").match(/\b(\d{6})\b/);
+  assert.ok(otpMatch, "Expected 6-digit OTP in email body");
+  const sentOtp = otpMatch[1];
+
+  // Wrong OTP is rejected with OTP_INVALID
+  const badVerifyRes = gas.callPost({
+    action: "verify_profile_email_otp",
+    userId: alice.userId,
+    sessionToken: alice.sessionToken,
+    fullName: "Alice New",
+    newEmail: "alice.new@example.com",
+    otp: sentOtp === "000000" ? "111111" : "000000"
+  });
+  assert.equal(badVerifyRes.success, false);
+  assert.equal(badVerifyRes.code, "OTP_INVALID");
+
+  // Valid 6-digit OTP completes email + name change
+  const okVerifyRes = gas.callPost({
+    action: "verify_profile_email_otp",
+    userId: alice.userId,
+    sessionToken: alice.sessionToken,
+    fullName: "Alice New",
+    newEmail: "alice.new@example.com",
+    otp: sentOtp
+  });
+  assert.equal(okVerifyRes.success, true);
+  assert.equal(okVerifyRes.data.fullName, "Alice New");
+  assert.equal(okVerifyRes.data.email, "alice.new@example.com");
+
+  // Old email cannot log in; new email can log in
   const oldLogin = gas.callPost({ action: "login", email: "alice@example.com", password: "password123" });
   assert.equal(oldLogin.success, false);
-  const newLogin = gas.callPost({ action: "login", email: "alice_user", password: "password123" });
+  const newLogin = gas.callPost({ action: "login", email: "alice.new@example.com", password: "password123" });
   assert.equal(newLogin.success, true);
   assert.equal(newLogin.data.fullName, "Alice New");
 
-  // Share metadata reflects updated owner name & email/username
+  // Share metadata reflects updated owner name
   const pubGet = gas.callGet({ action: "get_public_share", token: "share_tok_profile_update_01" });
   assert.equal(pubGet.success, true);
   assert.equal(pubGet.data.ownerName, "Alice New");
@@ -856,6 +909,67 @@ test("delete_account enforces session, email, password, and PIN checks and casca
   assert.equal(badPass.success, false);
   assert.equal(badPass.code, "INVALID_CREDENTIALS");
 
+  // Wrong email/password never sends deletion OTP
+  const badSendEmail = gas.callPost({
+    action: "send_delete_account_otp",
+    userId: alice.userId,
+    sessionToken: alice.sessionToken,
+    email: "bob.keep@example.com",
+    password: "StrongPassword1!"
+  });
+  assert.equal(badSendEmail.success, false);
+  assert.equal(badSendEmail.code, "INVALID_CREDENTIALS");
+
+  const badSendPass = gas.callPost({
+    action: "send_delete_account_otp",
+    userId: alice.userId,
+    sessionToken: alice.sessionToken,
+    email: "alice.del@example.com",
+    password: "WrongPassword!"
+  });
+  assert.equal(badSendPass.success, false);
+  assert.equal(badSendPass.code, "INVALID_CREDENTIALS");
+  assert.equal(gas.sentEmails.length, 0);
+
+  // Valid credentials send 6-digit deletion OTP email
+  const sendDelOtp = gas.callPost({
+    action: "send_delete_account_otp",
+    userId: alice.userId,
+    sessionToken: alice.sessionToken,
+    email: "ALICE.DEL@example.com",
+    password: "StrongPassword1!"
+  });
+  assert.equal(sendDelOtp.success, true);
+  assert.equal(sendDelOtp.targetEmail, "alice.del@example.com");
+  assert.equal(gas.sentEmails.length, 1);
+  assert.equal(gas.sentEmails[0].to, "alice.del@example.com");
+  const delOtpMatch = String(gas.sentEmails[0].body || "").match(/\b(\d{6})\b/);
+  assert.ok(delOtpMatch, "Expected 6-digit deletion OTP in email body");
+  const delOtp = delOtpMatch[1];
+
+  // Missing OTP is rejected without deleting anything
+  const missingOtpRes = gas.callPost({
+    action: "delete_account",
+    userId: alice.userId,
+    sessionToken: alice.sessionToken,
+    email: "ALICE.DEL@example.com",
+    password: "StrongPassword1!"
+  });
+  assert.equal(missingOtpRes.success, false);
+  assert.equal(missingOtpRes.code, "OTP_REQUIRED");
+
+  // Wrong OTP is rejected without deleting anything
+  const badOtpRes = gas.callPost({
+    action: "delete_account",
+    userId: alice.userId,
+    sessionToken: alice.sessionToken,
+    email: "ALICE.DEL@example.com",
+    password: "StrongPassword1!",
+    otp: delOtp === "000000" ? "111111" : "000000"
+  });
+  assert.equal(badOtpRes.success, false);
+  assert.equal(badOtpRes.code, "OTP_INVALID");
+
   // Alice's note is still intact after rejected attempts
   const stillThere = gas.callGet({
     action: "fetch",
@@ -865,14 +979,14 @@ test("delete_account enforces session, email, password, and PIN checks and casca
   assert.equal(stillThere.success, true);
   assert.equal(stillThere.data.length, 1);
 
-  // Valid deletion succeeds
+  // Valid deletion with verified 6-digit OTP succeeds
   const delRes = gas.callPost({
     action: "delete_account",
     userId: alice.userId,
     sessionToken: alice.sessionToken,
     email: "ALICE.DEL@example.com",
     password: "StrongPassword1!",
-    pin: "2468"
+    otp: delOtp
   });
   assert.equal(delRes.success, true);
 
@@ -1380,7 +1494,7 @@ test("Code.gs enforces required unique Username + Email as one unified account i
   });
   assert.equal(resetByUsername.success, true);
 
-  // Re-login with email + new password and delete_account using @username
+  // Re-login with email + new password, send deletion OTP, and delete_account using @username + verified OTP
   const reLogin = gas.callPost({
     action: "login",
     email: "priya@example.com",
@@ -1388,12 +1502,25 @@ test("Code.gs enforces required unique Username + Email as one unified account i
   });
   assert.equal(reLogin.success, true);
 
+  const sendOtpByUsername = gas.callPost({
+    action: "send_delete_account_otp",
+    userId: ok.data.userId,
+    sessionToken: reLogin.data.sessionToken,
+    email: "@priya.codes",
+    password: "newPassword99!"
+  });
+  assert.equal(sendOtpByUsername.success, true);
+  const lastMail = gas.sentEmails[gas.sentEmails.length - 1];
+  const priyaOtpMatch = String((lastMail && lastMail.body) || "").match(/\b(\d{6})\b/);
+  assert.ok(priyaOtpMatch, "Expected 6-digit OTP for @username account deletion");
+
   const delByUsername = gas.callPost({
     action: "delete_account",
     userId: ok.data.userId,
     sessionToken: reLogin.data.sessionToken,
     email: "@priya.codes",
-    password: "newPassword99!"
+    password: "newPassword99!",
+    otp: priyaOtpMatch[1]
   });
   assert.equal(delByUsername.success, true);
   assert.equal(gas.ss.getSheetByName("Users_Data").getDataRange().getValues().length, 2); // header + Ravi

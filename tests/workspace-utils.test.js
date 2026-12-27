@@ -44,7 +44,12 @@ const {
   parseISTToMillis,
   getTrashRetentionInfo,
   applyTextFormat,
-  parseFormattedLines
+  parseFormattedLines,
+  normalizeProfileEmail,
+  isValidEmailAddress,
+  shouldRequireProfileEmailOtp,
+  isCompleteSixDigitOtp,
+  matchesSignedInIdentifier
 } = require("../js/workspace-utils.js");
 
 test("formatStorageBytes formats bytes, KB, and MB cleanly", () => {
@@ -966,6 +971,32 @@ test("SheetKeepThemes supports aurora & custom gradient presets and workspace-ut
   assert.equal(themes.getSheetColor("violet").label, "Violet");
   assert.equal(themes.getSheetColor("coral").key, "red");
   assert.equal(themes.getSheetColor("mint").key, "green");
+});
+
+test("profile email OTP triggers only when email actually changes and validates 6-digit OTP", () => {
+  assert.equal(normalizeProfileEmail("  Alice.User@Example.COM "), "alice.user@example.com");
+  assert.equal(isValidEmailAddress("alice@notevault.app"), true);
+  assert.equal(isValidEmailAddress("not-an-email"), false);
+
+  // Changing name or phone with identical email (even with whitespace/case diff) does NOT trigger OTP
+  assert.equal(shouldRequireProfileEmailOtp("alice@notevault.app", "  ALICE@NoteVault.app "), false);
+  assert.equal(shouldRequireProfileEmailOtp("alice@notevault.app", "alice@notevault.app"), false);
+
+  // Changing email to a different email triggers OTP
+  assert.equal(shouldRequireProfileEmailOtp("alice@notevault.app", "alice.new@notevault.app"), true);
+
+  // 6-digit OTP box validation
+  assert.equal(isCompleteSixDigitOtp("123456"), true);
+  assert.equal(isCompleteSixDigitOtp("12345"), false);
+  assert.equal(isCompleteSixDigitOtp("12a456"), false);
+
+  // Signed-in identifier matching for delete account
+  const mockSession = { email: "Alice@NoteVault.app", username: "alice_nv" };
+  assert.equal(matchesSignedInIdentifier(mockSession, "alice@notevault.app"), true);
+  assert.equal(matchesSignedInIdentifier(mockSession, "alice_nv"), true);
+  assert.equal(matchesSignedInIdentifier(mockSession, "@Alice_NV"), true);
+  assert.equal(matchesSignedInIdentifier(mockSession, "other@notevault.app"), false);
+  assert.equal(matchesSignedInIdentifier(mockSession, ""), false);
 });
 
 

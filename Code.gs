@@ -262,12 +262,18 @@ function doPost(e) {
         return handleResetPasswordOtp_(params);
       case "logout":
         return handleLogout_(params);
+      case "send_delete_account_otp":
+        return handleSendDeleteAccountOtp_(params);
       case "delete_account":
         return handleDeleteAccount_(params);
       case "set_theme":
         return handleSetTheme_(params);
       case "update_profile":
         return handleUpdateProfile_(params);
+      case "send_profile_email_otp":
+        return handleSendProfileEmailOtp_(params);
+      case "verify_profile_email_otp":
+        return handleVerifyProfileEmailOtp_(params);
       case "update_password":
         return handleUpdatePassword_(params);
       case "upload_image":
@@ -1262,6 +1268,22 @@ function handleUpdateProfile_(params) {
   var usersSheet = auth.sheet;
   var h = auth.headerMap;
   var oldEmail = String(auth.rowData[h.Email] || "").trim().toLowerCase();
+  var emailChanged = email !== oldEmail;
+  if (emailChanged) {
+    var directOtp = String(params.emailOtp || params.otp || "").replace(/\D+/g, "");
+    if (!/^\d{6}$/.test(directOtp)) {
+      return jsonResponse_({
+        success: false,
+        code: "OTP_REQUIRED",
+        message: "Please verify the 6-digit OTP sent to your new email address."
+      });
+    }
+    var otpVerify = verifyProfileEmailOtpRecord_(userId, email, directOtp);
+    if (!otpVerify.success) {
+      return jsonResponse_(otpVerify);
+    }
+  }
+
   var currentUsername = h.Username !== undefined ? cleanSheetString_(auth.rowData[h.Username]).toLowerCase() : "";
   var nextUsername = params.username !== undefined ? normalizeUsername_(params.username) : currentUsername;
   if (params.username !== undefined && (!nextUsername || !isValidUsername_(nextUsername))) {
@@ -1284,9 +1306,28 @@ function handleUpdateProfile_(params) {
     }
   }
 
+  applyProfileIdentityUpdate_(ss, auth, fullName, email, params.username !== undefined, nextUsername, oldEmail);
+
+  return jsonResponse_({
+    success: true,
+    message: "Profile updated successfully.",
+    data: {
+      userId: userId,
+      fullName: fullName,
+      email: email,
+      username: nextUsername
+    }
+  });
+}
+
+function applyProfileIdentityUpdate_(ss, auth, fullName, email, updateUsername, nextUsername, oldEmail) {
+  var usersSheet = auth.sheet;
+  var h = auth.headerMap;
+  var userId = String(auth.rowData[h.User_ID] || "").trim();
+
   usersSheet.getRange(auth.rowIndex, h.Full_Name + 1).setNumberFormat("@").setValue(fullName);
   usersSheet.getRange(auth.rowIndex, h.Email + 1).setNumberFormat("@").setValue(email);
-  if (params.username !== undefined && h.Username !== undefined) {
+  if (updateUsername && h.Username !== undefined) {
     usersSheet.getRange(auth.rowIndex, h.Username + 1).setNumberFormat("@").setValue(nextUsername);
   }
 
@@ -1320,15 +1361,234 @@ function handleUpdateProfile_(params) {
       }
     }
   }
+}
+
+function verifyProfileEmailOtpRecord_(userId, newEmail, otp) {
+  if (!userId || !newEmail || !/^\d{6}$/.test(otp)) {
+    return { success: false, code: "OTP_INVALID", message: "Invalid or expired OTP." };
+  }
+  var props = getOtpStore_();
+  var recKey = "profile_email_otp_rec_" + getOtpKeySuffix_(userId);
+  var raw = props ? props.getProperty(recKey) : "";
+  if (!raw) {
+    return { success: false, code: "OTP_INVALID", message: "Invalid or expired OTP." };
+  }
+
+  var rec = null;
+  try {
+    rec = JSON.parse(raw);
+  } catch (e) {}
+
+  if (!rec || !rec.otpHash || Date.now() > Number(rec.expiresAtMs || 0) || String(rec.newEmail || "") !== newEmail) {
+    if (props && (!rec || Date.now() > Number(rec.expiresAtMs || 0))) {
+      props.deleteProperty(recKey);
+    }
+    return { success: false, code: "OTP_INVALID", message: "Invalid or expired OTP." };
+  }
+
+  var attempts = parseInt(rec.attempts, 10) || 0;
+  if (attempts >= OTP_MAX_ATTEMPTS) {
+    if (props) props.deleteProperty(recKey);
+    return { success: false, code: "OTP_LOCKED", message: "Too many wrong attempts. OTP invalidated." };
+  }
+
+  var pepper = getAuthPepper_();
+  var expectedHash = sha256Hex_(pepper + ":profile_email_otp:" + userId + ":" + newEmail + ":" + otp);
+  if (!timingSafeEquals_(rec.otpHash, expectedHash)) {
+    attempts += 1;
+    if (attempts >= OTP_MAX_ATTEMPTS) {
+      if (props) props.deleteProperty(recKey);
+      return { success: false, code: "OTP_LOCKED", message: "Too many wrong attempts. OTP invalidated." };
+    }
+    rec.attempts = attempts;
+    if (props) props.setProperty(recKey, JSON.stringify(rec));
+    return { success: false, code: "OTP_INVALID", message: "Invalid or expired OTP." };
+  }
+
+  if (props) props.deleteProperty(recKey);
+  return { success: true };
+}
+
+function handleSendProfileEmailOtp_(params) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var userId = String(params.userId || "").trim();
+  var sessionToken = String(params.sessionToken || "").trim();
+  var newEmail = String(params.newEmail || params.email || "").trim().toLowerCase();
+  var fullName = String(params.fullName || "").trim();
+
+  var auth = getUserRowAndValidate_(ss, userId, sessionToken);
+  if (!auth) {
+    return jsonResponse_({ success: false, message: "Unauthorized: Invalid session." });
+  }
+  if (!newEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) {
+    return jsonResponse_({ success: false, code: "INVALID_EMAIL", message: "Please enter a valid email address." });
+  }
+
+  var usersSheet = auth.sheet;
+  var h = auth.headerMap;
+  var oldEmail = String(auth.rowData[h.Email] || "").trim().toLowerCase();
+  if (newEmail === oldEmail) {
+    return jsonResponse_({ success: false, code: "NO_CHANGE", message: "New email matches your current email address." });
+  }
+
+  var data = usersSheet.getDataRange().getValues();
+  for (var r = 1; r < data.length; r++) {
+    if (r + 1 === auth.rowIndex) continue;
+    var rowEmail = String(data[r][h.Email] || "").trim().toLowerCase();
+    var rowUsername = h.Username !== undefined ? cleanSheetString_(data[r][h.Username]).toLowerCase() : "";
+    if (rowEmail === newEmail || rowUsername === newEmail) {
+      return jsonResponse_({ success: false, code: "EMAIL_EXISTS", message: "An account with this email already exists." });
+    }
+  }
+
+  var props = getOtpStore_();
+  var keySuffix = getOtpKeySuffix_(userId + ":" + newEmail);
+  var dailyKey = "profile_otp_day_" + keySuffix;
+  var recKey = "profile_email_otp_rec_" + getOtpKeySuffix_(userId);
+  var today = getISTDateKey_();
+  var dailyCount = 0;
+
+  if (props) {
+    try {
+      var rawDaily = props.getProperty(dailyKey);
+      if (rawDaily) {
+        var parsedDaily = JSON.parse(rawDaily);
+        if (parsedDaily && parsedDaily.date === today) {
+          dailyCount = parseInt(parsedDaily.count, 10) || 0;
+        }
+      }
+    } catch (e) {}
+  }
+
+  if (dailyCount >= OTP_DAILY_LIMIT) {
+    return jsonResponse_({
+      success: false,
+      code: "DAILY_LIMIT_REACHED",
+      message: "Daily limit reached: Max 5 OTPs per day for this email."
+    });
+  }
+
+  var otp = generateSixDigitOtp_();
+  var pepper = getAuthPepper_();
+  var otpHash = sha256Hex_(pepper + ":profile_email_otp:" + userId + ":" + newEmail + ":" + otp);
+  var expiresAtMs = Date.now() + OTP_EXPIRY_MS;
+  var displayName = fullName || String(auth.rowData[h.Full_Name] || "there").trim();
+
+  if (typeof MailApp !== "undefined" && MailApp.sendEmail) {
+    try {
+      var remainingQuota = typeof MailApp.getRemainingDailyQuota === "function"
+        ? MailApp.getRemainingDailyQuota()
+        : 100;
+      if (remainingQuota <= 0) {
+        return jsonResponse_({
+          success: false,
+          code: "MAIL_QUOTA_REACHED",
+          message: "Server email limit reached for today, please try tomorrow."
+        });
+      }
+      var safeName = displayName.replace(/[<>&"]/g, "");
+      var htmlBody =
+        '<div style="font-family:Inter,Arial,sans-serif;background:#FBF3E8;padding:28px;color:#1F1A17;">' +
+        '<div style="max-width:440px;margin:0 auto;background:#FFFFFF;border-radius:14px;padding:28px;border:1px solid #EFE4D4;">' +
+        '<h2 style="margin:0 0 8px;font-size:20px;color:#1F1A17;">Verify your new NoteVault Email</h2>' +
+        '<p style="margin:0 0 18px;font-size:14px;color:#6B7280;line-height:1.5;">Hi ' + safeName + ', use this 6-digit OTP to confirm updating your email address:</p>' +
+        '<div style="text-align:center;font-size:32px;font-weight:700;letter-spacing:8px;color:#C2640E;background:#FBF3E8;padding:14px;border-radius:10px;border:1px solid #EBD7BC;">' + otp + '</div>' +
+        '<p style="margin:16px 0 0;font-size:12px;color:#6B7280;">This OTP is valid for <strong>5 minutes</strong>. If you did not request this change, you can safely ignore this email.</p>' +
+        '</div></div>';
+
+      MailApp.sendEmail({
+        to: newEmail,
+        subject: "NoteVault — Verify your new email (" + otp + ")",
+        body: "Hi " + displayName + ", your NoteVault email change OTP is " + otp + ". Valid for 5 minutes.",
+        htmlBody: htmlBody
+      });
+    } catch (mailErr) {
+      var errText = String((mailErr && mailErr.message) || mailErr || "");
+      var isQuotaErr = /too many times|quota|limit/i.test(errText);
+      return jsonResponse_({
+        success: false,
+        code: isQuotaErr ? "MAIL_QUOTA_REACHED" : "MAIL_FAILED",
+        message: isQuotaErr
+          ? "Server email limit reached for today, please try tomorrow."
+          : "Could not send OTP email right now. Please try again."
+      });
+    }
+  }
+
+  if (props) {
+    props.setProperty(dailyKey, JSON.stringify({ date: today, count: dailyCount + 1 }));
+    props.setProperty(
+      recKey,
+      JSON.stringify({
+        otpHash: otpHash,
+        expiresAtMs: expiresAtMs,
+        attempts: 0,
+        newEmail: newEmail
+      })
+    );
+  }
 
   return jsonResponse_({
     success: true,
-    message: "Profile updated successfully.",
+    message: "6-digit OTP sent to " + newEmail + "! Valid for 5 minutes.",
+    remainingToday: Math.max(0, OTP_DAILY_LIMIT - (dailyCount + 1)),
+    expiresAtMs: expiresAtMs,
+    expiresInSec: Math.round(OTP_EXPIRY_MS / 1000),
+    resendAfterSec: 30
+  });
+}
+
+function handleVerifyProfileEmailOtp_(params) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var userId = String(params.userId || "").trim();
+  var sessionToken = String(params.sessionToken || "").trim();
+  var newEmail = String(params.newEmail || params.email || "").trim().toLowerCase();
+  var otp = String(params.otp || "").replace(/\D+/g, "");
+  var fullName = String(params.fullName || "").trim();
+
+  var auth = getUserRowAndValidate_(ss, userId, sessionToken);
+  if (!auth) {
+    return jsonResponse_({ success: false, message: "Unauthorized: Invalid session." });
+  }
+  if (!newEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) {
+    return jsonResponse_({ success: false, code: "INVALID_EMAIL", message: "Please enter a valid email address." });
+  }
+
+  var h = auth.headerMap;
+  var oldEmail = String(auth.rowData[h.Email] || "").trim().toLowerCase();
+  var currentName = String(auth.rowData[h.Full_Name] || "").trim();
+  var nextName = fullName.length >= 2 ? fullName : currentName;
+  if (nextName.length < 2) {
+    return jsonResponse_({ success: false, message: "Full name must be at least 2 characters." });
+  }
+
+  var otpCheck = verifyProfileEmailOtpRecord_(userId, newEmail, otp);
+  if (!otpCheck.success) {
+    return jsonResponse_(otpCheck);
+  }
+
+  var usersSheet = auth.sheet;
+  var data = usersSheet.getDataRange().getValues();
+  for (var r = 1; r < data.length; r++) {
+    if (r + 1 === auth.rowIndex) continue;
+    var rowEmail = String(data[r][h.Email] || "").trim().toLowerCase();
+    var rowUsername = h.Username !== undefined ? cleanSheetString_(data[r][h.Username]).toLowerCase() : "";
+    if (rowEmail === newEmail || rowUsername === newEmail) {
+      return jsonResponse_({ success: false, code: "EMAIL_EXISTS", message: "An account with this email already exists." });
+    }
+  }
+
+  var currentUsername = h.Username !== undefined ? cleanSheetString_(auth.rowData[h.Username]).toLowerCase() : "";
+  applyProfileIdentityUpdate_(ss, auth, nextName, newEmail, false, currentUsername, oldEmail);
+
+  return jsonResponse_({
+    success: true,
+    message: "Email verified and profile updated!",
     data: {
       userId: userId,
-      fullName: fullName,
-      email: email,
-      username: nextUsername
+      fullName: nextName,
+      email: newEmail,
+      username: currentUsername
     }
   });
 }
@@ -2597,12 +2857,226 @@ function deleteRowsByPredicate_(sheet, predicate) {
   return deleted;
 }
 
+function verifyDeleteAccountOtpRecord_(userId, targetEmail, otp) {
+  if (!userId || !targetEmail || !/^\d{6}$/.test(otp)) {
+    return { success: false, code: "OTP_INVALID", message: "Invalid or expired OTP." };
+  }
+  var props = getOtpStore_();
+  var recKey = "delete_acct_otp_rec_" + getOtpKeySuffix_(userId);
+  var raw = props ? props.getProperty(recKey) : "";
+  if (!raw) {
+    return { success: false, code: "OTP_INVALID", message: "Invalid or expired OTP." };
+  }
+
+  var rec = null;
+  try {
+    rec = JSON.parse(raw);
+  } catch (e) {}
+
+  if (!rec || !rec.otpHash || Date.now() > Number(rec.expiresAtMs || 0) || String(rec.targetEmail || "") !== targetEmail) {
+    if (props && (!rec || Date.now() > Number(rec.expiresAtMs || 0))) {
+      props.deleteProperty(recKey);
+    }
+    return { success: false, code: "OTP_INVALID", message: "Invalid or expired OTP." };
+  }
+
+  var attempts = parseInt(rec.attempts, 10) || 0;
+  if (attempts >= OTP_MAX_ATTEMPTS) {
+    if (props) props.deleteProperty(recKey);
+    return { success: false, code: "OTP_LOCKED", message: "Too many wrong attempts. OTP invalidated." };
+  }
+
+  var pepper = getAuthPepper_();
+  var expectedHash = sha256Hex_(pepper + ":delete_acct_otp:" + userId + ":" + targetEmail + ":" + otp);
+  if (!timingSafeEquals_(rec.otpHash, expectedHash)) {
+    attempts += 1;
+    if (attempts >= OTP_MAX_ATTEMPTS) {
+      if (props) props.deleteProperty(recKey);
+      return { success: false, code: "OTP_LOCKED", message: "Too many wrong attempts. OTP invalidated." };
+    }
+    rec.attempts = attempts;
+    if (props) props.setProperty(recKey, JSON.stringify(rec));
+    return { success: false, code: "OTP_INVALID", message: "Invalid or expired OTP." };
+  }
+
+  if (props) props.deleteProperty(recKey);
+  return { success: true };
+}
+
+function handleSendDeleteAccountOtp_(params) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var userId = String(params.userId || "").trim();
+  var sessionToken = String(params.sessionToken || "").trim();
+  var email = String(params.email || "").trim().toLowerCase();
+  var password = String(params.password || "");
+
+  var auth = getUserRowAndValidate_(ss, userId, sessionToken);
+  if (!auth) {
+    return jsonResponse_({
+      success: false,
+      code: "UNAUTHORIZED",
+      message: "Unauthorized: Invalid session."
+    });
+  }
+  if (!email) {
+    return jsonResponse_({
+      success: false,
+      code: "INVALID_CREDENTIALS",
+      message: "Email or username is required."
+    });
+  }
+  if (!password) {
+    return jsonResponse_({
+      success: false,
+      code: "INVALID_CREDENTIALS",
+      message: "Password is required."
+    });
+  }
+
+  var rlDel = checkAuthRateLimit_("delete_account", userId);
+  if (rlDel.blocked) {
+    return jsonResponse_({
+      success: false,
+      code: "RATE_LIMITED",
+      message: "Too many failed attempts. Please wait 15 minutes and try again."
+    });
+  }
+
+  var h = auth.headerMap;
+  var storedEmail = String(auth.rowData[h.Email] || "").trim().toLowerCase();
+  var storedPassHash = String(auth.rowData[h.Password_Hash] || "").trim();
+
+  if (!matchesUserIdentifier_(auth.rowData, h, email)) {
+    recordAuthFailure_("delete_account", userId);
+    return jsonResponse_({
+      success: false,
+      code: "INVALID_CREDENTIALS",
+      message: "Email or username does not match this account."
+    });
+  }
+  if (!verifySecret_(storedPassHash, password).ok) {
+    recordAuthFailure_("delete_account", userId);
+    return jsonResponse_({
+      success: false,
+      code: "INVALID_CREDENTIALS",
+      message: "Password is incorrect."
+    });
+  }
+  clearAuthFailures_("delete_account", userId);
+
+  if (!storedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(storedEmail)) {
+    return jsonResponse_({
+      success: false,
+      code: "NO_EMAIL",
+      message: "A verified account email address is required to receive the deletion OTP."
+    });
+  }
+
+  var props = getOtpStore_();
+  var keySuffix = getOtpKeySuffix_(userId + ":" + storedEmail);
+  var dailyKey = "delete_acct_otp_day_" + keySuffix;
+  var recKey = "delete_acct_otp_rec_" + getOtpKeySuffix_(userId);
+  var today = getISTDateKey_();
+  var dailyCount = 0;
+
+  if (props) {
+    try {
+      var rawDaily = props.getProperty(dailyKey);
+      if (rawDaily) {
+        var parsedDaily = JSON.parse(rawDaily);
+        if (parsedDaily && parsedDaily.date === today) {
+          dailyCount = parseInt(parsedDaily.count, 10) || 0;
+        }
+      }
+    } catch (e) {}
+  }
+
+  if (dailyCount >= OTP_DAILY_LIMIT) {
+    return jsonResponse_({
+      success: false,
+      code: "DAILY_LIMIT_REACHED",
+      message: "Daily limit reached: Max 5 OTPs per day for this account."
+    });
+  }
+
+  var otp = generateSixDigitOtp_();
+  var pepper = getAuthPepper_();
+  var otpHash = sha256Hex_(pepper + ":delete_acct_otp:" + userId + ":" + storedEmail + ":" + otp);
+  var expiresAtMs = Date.now() + OTP_EXPIRY_MS;
+  var displayName = String(auth.rowData[h.Full_Name] || "there").trim();
+
+  if (typeof MailApp !== "undefined" && MailApp.sendEmail) {
+    try {
+      var remainingQuota = typeof MailApp.getRemainingDailyQuota === "function"
+        ? MailApp.getRemainingDailyQuota()
+        : 100;
+      if (remainingQuota <= 0) {
+        return jsonResponse_({
+          success: false,
+          code: "MAIL_QUOTA_REACHED",
+          message: "Server email limit reached for today, please try tomorrow."
+        });
+      }
+      var safeName = displayName.replace(/[<>&"]/g, "");
+      var htmlBody =
+        '<div style="font-family:Inter,Arial,sans-serif;background:#FEF2F2;padding:28px;color:#1F1A17;">' +
+        '<div style="max-width:440px;margin:0 auto;background:#FFFFFF;border-radius:14px;padding:28px;border:1px solid #FECDD3;">' +
+        '<h2 style="margin:0 0 8px;font-size:20px;color:#991B1B;">Confirm NoteVault Account Deletion</h2>' +
+        '<p style="margin:0 0 18px;font-size:14px;color:#6B7280;line-height:1.5;">Hi ' + safeName + ', use this 6-digit OTP to confirm permanently deleting your NoteVault account:</p>' +
+        '<div style="text-align:center;font-size:32px;font-weight:700;letter-spacing:8px;color:#DC2626;background:#FEF2F2;padding:14px;border-radius:10px;border:1px solid #FECACA;">' + otp + '</div>' +
+        '<p style="margin:16px 0 0;font-size:12px;color:#6B7280;">This OTP is valid for <strong>5 minutes</strong>. If you did not request account deletion, change your password immediately.</p>' +
+        '</div></div>';
+
+      MailApp.sendEmail({
+        to: storedEmail,
+        subject: "NoteVault — Account deletion OTP (" + otp + ")",
+        body: "Hi " + displayName + ", your NoteVault account deletion OTP is " + otp + ". Valid for 5 minutes.",
+        htmlBody: htmlBody
+      });
+    } catch (mailErr) {
+      var errText = String((mailErr && mailErr.message) || mailErr || "");
+      var isQuotaErr = /too many times|quota|limit/i.test(errText);
+      return jsonResponse_({
+        success: false,
+        code: isQuotaErr ? "MAIL_QUOTA_REACHED" : "MAIL_FAILED",
+        message: isQuotaErr
+          ? "Server email limit reached for today, please try tomorrow."
+          : "Could not send OTP email right now. Please try again."
+      });
+    }
+  }
+
+  if (props) {
+    props.setProperty(dailyKey, JSON.stringify({ date: today, count: dailyCount + 1 }));
+    props.setProperty(
+      recKey,
+      JSON.stringify({
+        otpHash: otpHash,
+        expiresAtMs: expiresAtMs,
+        attempts: 0,
+        targetEmail: storedEmail
+      })
+    );
+  }
+
+  return jsonResponse_({
+    success: true,
+    targetEmail: storedEmail,
+    message: "6-digit OTP sent to " + storedEmail + "! Valid for 5 minutes.",
+    remainingToday: Math.max(0, OTP_DAILY_LIMIT - (dailyCount + 1)),
+    expiresAtMs: expiresAtMs,
+    expiresInSec: Math.round(OTP_EXPIRY_MS / 1000),
+    resendAfterSec: 30
+  });
+}
+
 function handleDeleteAccount_(params) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var userId = String(params.userId || "").trim();
   var sessionToken = String(params.sessionToken || "").trim();
   var email = String(params.email || "").trim().toLowerCase();
   var password = String(params.password || "");
+  var otp = String(params.otp || params.deleteOtp || "").replace(/\D+/g, "");
 
   var auth = getUserRowAndValidate_(ss, userId, sessionToken);
   if (!auth) {
@@ -2659,6 +3133,18 @@ function handleDeleteAccount_(params) {
     });
   }
   clearAuthFailures_("delete_account", userId);
+
+  if (!otp) {
+    return jsonResponse_({
+      success: false,
+      code: "OTP_REQUIRED",
+      message: "Please verify the 6-digit OTP sent to your email before deleting your account."
+    });
+  }
+  var otpCheck = verifyDeleteAccountOtpRecord_(userId, storedEmail, otp);
+  if (!otpCheck.success) {
+    return jsonResponse_(otpCheck);
+  }
 
   var notesSheet = ss.getSheetByName("Notes_Data");
   if (notesSheet) {

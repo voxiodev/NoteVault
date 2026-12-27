@@ -15,7 +15,7 @@
   <meta name="apple-mobile-web-app-title" content="NoteVault" />
   <meta name="format-detection" content="telephone=no" />
   <meta name="msapplication-TileColor" content="#0B0F17" />
-  <link rel="manifest" href="./manifest.json?v=131" />
+  <link rel="manifest" href="./manifest.json?v=133" />
   <link rel="icon" type="image/svg+xml" href="./icons/notevault-icon.svg?v=124" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=124" />
   <link rel="icon" type="image/png" sizes="512x512" href="./icons/icon-512.png?v=124" />
@@ -46,9 +46,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/tailwind.css?v=131" />
+  <link rel="stylesheet" href="./css/tailwind.css?v=133" />
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=131" />
+  <link rel="stylesheet" href="./css/style.css?v=133" />
   <!-- OneSignal Web Push Notifications (v16 SDK) -->
   <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
   <script>
@@ -1372,9 +1372,12 @@
                 </div>
 
                 <div>
-                  <label for="profile-field-email" class="block text-xs font-semibold text-slate-300 mb-1.5">Email Address <span class="text-rose-500 font-semibold" aria-hidden="true">*</span></label>
+                  <div class="flex items-center justify-between gap-2 mb-1.5">
+                    <label for="profile-field-email" class="block text-xs font-semibold text-slate-300">Email Address <span class="text-rose-500 font-semibold" aria-hidden="true">*</span></label>
+                    <button type="button" id="profile-email-edit-btn" class="hidden text-xs font-semibold text-indigo-400 hover:text-indigo-300 transition-colors">Edit Email</button>
+                  </div>
                   <div class="flex items-center gap-2">
-                    <input id="profile-field-email" type="text" required aria-required="true" placeholder="you@example.com" class="flex-1 min-w-0 rounded-xl border border-indigo-400/50 bg-[#0D121D] px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 ring-1 ring-indigo-500/15 focus:border-[#6366F1] focus:ring-2 focus:ring-[#6366F1]/25 focus:outline-none min-h-[44px]" />
+                    <input id="profile-field-email" type="email" required aria-required="true" placeholder="you@example.com" class="flex-1 min-w-0 rounded-xl border border-indigo-400/50 bg-[#0D121D] px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 ring-1 ring-indigo-500/15 focus:border-[#6366F1] focus:ring-2 focus:ring-[#6366F1]/25 focus:outline-none min-h-[44px]" />
                     <button type="button" id="profile-copy-email-btn" aria-label="Copy email address" title="Copy email address" class="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/[0.1] bg-[#182034] px-3.5 py-2.5 text-xs font-semibold text-slate-200 hover:bg-[#212B45] hover:text-white transition-colors whitespace-nowrap shrink-0 min-h-[44px]">
                       <svg id="profile-copy-email-icon" class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
@@ -1387,6 +1390,38 @@
                 <div>
                   <label for="profile-field-phone" class="block text-xs font-medium text-slate-400 mb-1.5">Mobile Number</label>
                   <input id="profile-field-phone" type="tel" inputmode="numeric" maxlength="14" value="+91 " placeholder="+91 9876543210" autocomplete="tel" class="w-full rounded-xl border border-white/[0.1] bg-[#0D121D] px-3.5 py-2.5 text-sm font-mono tabular-nums text-slate-100 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none min-h-[44px]" />
+                </div>
+              </div>
+
+              <!-- 6-Digit Email Change OTP Verification Step (Hidden unless Email Address changed) -->
+              <div id="profile-email-otp-step" class="hidden rounded-xl border border-indigo-400/30 bg-[#0F1524] p-4 space-y-3.5">
+                <div class="space-y-1">
+                  <p class="text-xs sm:text-sm font-semibold text-white">Enter 6-Digit OTP</p>
+                  <p class="text-xs text-slate-400 leading-relaxed">
+                    Enter the 6-digit verification code sent to <span id="profile-email-otp-target" class="font-semibold text-indigo-300 break-all"></span> to save your new email.
+                  </p>
+                </div>
+
+                <div id="profile-email-otp-grid" class="profile-otp-grid" role="group" aria-label="Enter 6-digit email verification OTP">
+                  <input type="text" inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="Email OTP digit 1" class="profile-otp-box" data-profile-otp-idx="0" />
+                  <input type="text" inputmode="numeric" maxlength="1" aria-label="Email OTP digit 2" class="profile-otp-box" data-profile-otp-idx="1" />
+                  <input type="text" inputmode="numeric" maxlength="1" aria-label="Email OTP digit 3" class="profile-otp-box" data-profile-otp-idx="2" />
+                  <input type="text" inputmode="numeric" maxlength="1" aria-label="Email OTP digit 4" class="profile-otp-box" data-profile-otp-idx="3" />
+                  <input type="text" inputmode="numeric" maxlength="1" aria-label="Email OTP digit 5" class="profile-otp-box" data-profile-otp-idx="4" />
+                  <input type="text" inputmode="numeric" maxlength="1" aria-label="Email OTP digit 6" class="profile-otp-box" data-profile-otp-idx="5" />
+                </div>
+
+                <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div>
+                    <span id="profile-email-resend-countdown" class="text-slate-400">Resend OTP in <strong class="text-indigo-300 tabular-nums">00:30</strong></span>
+                    <button type="button" id="profile-email-resend-btn" class="hidden font-semibold text-indigo-400 hover:text-indigo-300 transition-colors">Resend OTP</button>
+                  </div>
+                  <span class="text-[11px] text-slate-500">Valid for 5 mins</span>
+                </div>
+
+                <div class="flex items-center justify-end gap-2.5 pt-2 border-t border-white/[0.07]">
+                  <button type="button" id="profile-email-otp-cancel-btn" class="rounded-xl border border-white/[0.12] bg-[#182034] px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-200 hover:bg-[#212B45] transition-colors min-h-[42px]">Cancel</button>
+                  <button type="button" id="profile-verify-otp-save-btn" class="rounded-xl bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] px-5 py-2.5 text-xs sm:text-sm font-semibold text-white hover:brightness-110 disabled:opacity-60 transition-all min-h-[42px]">Verify OTP &amp; Save Profile</button>
                 </div>
               </div>
 
@@ -1483,12 +1518,12 @@
                 </div>
                 <div class="flex items-center justify-end gap-2.5 pt-3 border-t border-white/[0.07]">
                   <button type="button" id="del-acct-cancel-btn" class="rounded-xl px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-300 hover:bg-white/[0.07] hover:text-white transition-colors min-h-[42px]">Cancel</button>
-                  <button type="submit" id="del-acct-next-btn" class="rounded-xl bg-gradient-to-r from-red-600 to-rose-600 px-5 py-2.5 text-xs sm:text-sm font-semibold text-white hover:brightness-110 transition-all min-h-[42px]">Confirm Delete Account</button>
+                  <button type="submit" id="del-acct-next-btn" class="rounded-xl bg-gradient-to-r from-red-600 to-rose-600 px-5 py-2.5 text-xs sm:text-sm font-semibold text-white hover:brightness-110 disabled:opacity-60 transition-all min-h-[42px]">Send 6-Digit OTP</button>
                 </div>
               </form>
             </div>
 
-            <!-- 5B. Delete Account Step 2: Final Confirmation (Inline) -->
+            <!-- 5B. Delete Account Step 2: 6-Digit OTP Verification & Final Confirmation (Inline) -->
             <div id="delete-account-confirm-modal" class="hidden profile-subpage-card profile-subpage-danger rounded-2xl bg-[#151B2B] border border-rose-500/40 p-5 sm:p-6 space-y-4">
               <div class="flex items-start gap-3">
                 <span class="h-9 w-9 rounded-xl bg-rose-500/20 border border-rose-500/40 flex items-center justify-center text-rose-400 shrink-0" aria-hidden="true">
@@ -1498,6 +1533,29 @@
                   Are you sure you want to permanently delete <strong id="del-acct-confirm-email" class="text-white">this account</strong>? All your notes, shared links, and sessions will be removed forever. This cannot be undone.
                 </p>
               </div>
+              <div id="del-acct-otp-step" class="rounded-xl border border-rose-500/30 bg-[#0F1524] p-4 space-y-3.5">
+                <div class="space-y-1">
+                  <h3 class="text-xs sm:text-sm font-semibold text-white">Enter 6-Digit OTP</h3>
+                  <p class="text-xs text-slate-400 leading-relaxed">
+                    Enter the 6-digit verification code sent to <strong id="del-acct-otp-target" class="text-rose-300 break-all">your email</strong> to permanently delete your account.
+                  </p>
+                </div>
+                <div id="del-acct-otp-grid" class="profile-otp-grid" role="group" aria-label="Enter 6-digit account deletion OTP">
+                  <input type="text" inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="Delete account OTP digit 1" class="profile-otp-box del-acct-otp-box" data-del-otp-idx="0" />
+                  <input type="text" inputmode="numeric" maxlength="1" aria-label="Delete account OTP digit 2" class="profile-otp-box del-acct-otp-box" data-del-otp-idx="1" />
+                  <input type="text" inputmode="numeric" maxlength="1" aria-label="Delete account OTP digit 3" class="profile-otp-box del-acct-otp-box" data-del-otp-idx="2" />
+                  <input type="text" inputmode="numeric" maxlength="1" aria-label="Delete account OTP digit 4" class="profile-otp-box del-acct-otp-box" data-del-otp-idx="3" />
+                  <input type="text" inputmode="numeric" maxlength="1" aria-label="Delete account OTP digit 5" class="profile-otp-box del-acct-otp-box" data-del-otp-idx="4" />
+                  <input type="text" inputmode="numeric" maxlength="1" aria-label="Delete account OTP digit 6" class="profile-otp-box del-acct-otp-box" data-del-otp-idx="5" />
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+                  <div>
+                    <span id="del-acct-resend-countdown">Resend OTP in <strong class="text-rose-300">00:30</strong></span>
+                    <button type="button" id="del-acct-resend-btn" class="hidden font-semibold text-rose-400 hover:text-rose-300 transition-colors">Resend OTP</button>
+                  </div>
+                  <span class="text-[11px] text-slate-500">Valid for 5 mins</span>
+                </div>
+              </div>
               <div class="flex items-center justify-end gap-2.5 pt-3 border-t border-white/[0.07]">
                 <button type="button" id="del-acct-confirm-cancel-btn" class="rounded-xl px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-300 hover:bg-white/[0.07] hover:text-white disabled:opacity-50 transition-colors min-h-[42px]">Cancel</button>
                 <button type="button" id="del-acct-confirm-yes-btn" class="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 px-5 py-2.5 text-xs sm:text-sm font-semibold text-white hover:brightness-110 disabled:opacity-70 transition-all min-h-[42px]">
@@ -1505,7 +1563,7 @@
                     <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="3" stroke-opacity="0.3"/>
                     <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
                   </svg>
-                  <span id="del-acct-confirm-label">Yes, Delete</span>
+                  <span id="del-acct-confirm-label">Verify OTP &amp; Delete</span>
                 </button>
               </div>
             </div>
@@ -2442,12 +2500,12 @@
   <!-- Top-Right Floating Notification Center -->
   <div id="notification-center" aria-label="Notifications" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-[70] flex flex-col items-end gap-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:max-w-[360px] pointer-events-none"></div>
 
-  <script src="./js/auth-session.js?v=131"></script>
-  <script src="./js/pwa.js?v=131"></script>
-  <script src="./js/workspace-utils.js?v=131"></script>
-  <script src="./js/note-backgrounds.js?v=131"></script>
-  <script type="module" src="./js/drive-upload.js?v=131"></script>
-  <script src="./js/script.js?v=131"></script>
+  <script src="./js/auth-session.js?v=133"></script>
+  <script src="./js/pwa.js?v=133"></script>
+  <script src="./js/workspace-utils.js?v=133"></script>
+  <script src="./js/note-backgrounds.js?v=133"></script>
+  <script type="module" src="./js/drive-upload.js?v=133"></script>
+  <script src="./js/script.js?v=133"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {
