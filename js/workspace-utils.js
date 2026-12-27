@@ -8,6 +8,9 @@
   "use strict";
 
   const DEFAULT_STORAGE_QUOTA_BYTES = 5 * 1024 * 1024; // 5 MB local workspace budget
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const REMINDER_UPPER_WINDOW_DAYS = 2;
+  const REMINDER_UPPER_WINDOW_MS = REMINDER_UPPER_WINDOW_DAYS * DAY_MS;
 
   function computeNotesByteSize(notes) {
     const json = JSON.stringify(Array.isArray(notes) ? notes : []);
@@ -94,17 +97,31 @@
     );
   }
 
-  function sortActiveNotes(notes) {
+  function isReminderUrgentForSort(reminderAt, nowMs, windowMs) {
+    const normalized = normalizeReminderAt(reminderAt);
+    if (!normalized) return false;
+    const remMs = new Date(normalized).getTime();
+    if (!Number.isFinite(remMs)) return false;
+    const now = typeof nowMs === "number" && Number.isFinite(nowMs) ? nowMs : Date.now();
+    const limitMs =
+      typeof windowMs === "number" && Number.isFinite(windowMs) && windowMs >= 0
+        ? windowMs
+        : REMINDER_UPPER_WINDOW_MS;
+    return remMs - now <= limitMs;
+  }
+
+  function sortActiveNotes(notes, nowMs) {
     const list = Array.isArray(notes) ? notes.slice() : [];
+    const now = typeof nowMs === "number" && Number.isFinite(nowMs) ? nowMs : Date.now();
     return list.sort(function (a, b) {
       const aRem = normalizeReminderAt(a && a.Reminder_At);
       const bRem = normalizeReminderAt(b && b.Reminder_At);
-      const aHasRem = aRem ? 1 : 0;
-      const bHasRem = bRem ? 1 : 0;
-      if (aHasRem !== bHasRem) {
-        return bHasRem - aHasRem;
+      const aUrgent = isReminderUrgentForSort(aRem, now) ? 1 : 0;
+      const bUrgent = isReminderUrgentForSort(bRem, now) ? 1 : 0;
+      if (aUrgent !== bUrgent) {
+        return bUrgent - aUrgent;
       }
-      if (aHasRem && bHasRem) {
+      if (aUrgent && bUrgent) {
         const aTime = new Date(aRem).getTime();
         const bTime = new Date(bRem).getTime();
         if (aTime !== bTime) {
@@ -800,7 +817,6 @@
   }
 
   const TRASH_RETENTION_DAYS = 30;
-  const DAY_MS = 24 * 60 * 60 * 1000;
 
   function parseISTToMillis(value) {
     const str = String(value || "").trim();
@@ -1473,6 +1489,7 @@
   return {
     DEFAULT_STORAGE_QUOTA_BYTES: DEFAULT_STORAGE_QUOTA_BYTES,
     TRASH_RETENTION_DAYS: TRASH_RETENTION_DAYS,
+    REMINDER_UPPER_WINDOW_DAYS: REMINDER_UPPER_WINDOW_DAYS,
     parseISTToMillis: parseISTToMillis,
     getTrashRetentionInfo: getTrashRetentionInfo,
     computeNotesByteSize: computeNotesByteSize,
@@ -1482,6 +1499,7 @@
     buildNotesCsv: buildNotesCsv,
     buildNotesJson: buildNotesJson,
     isNotePinned: isNotePinned,
+    isReminderUrgentForSort: isReminderUrgentForSort,
     sortActiveNotes: sortActiveNotes,
     mergePinOverrides: mergePinOverrides,
     normalizeReminderAt: normalizeReminderAt,

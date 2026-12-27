@@ -9,6 +9,7 @@ const {
   buildNotesCsv,
   buildNotesJson,
   isNotePinned,
+  isReminderUrgentForSort,
   sortActiveNotes,
   mergePinOverrides,
   buildSharePayload,
@@ -128,7 +129,23 @@ test("sortActiveNotes places pinned notes at the very top while preserving Sort_
   );
 });
 
-test("sortActiveNotes moves notes with active reminders to the very top and restores original position when cleared", () => {
+test("isReminderUrgentForSort elevates overdue and <= 2 days remaining reminders only", () => {
+  const nowMs = Date.parse("2026-12-27T00:00:00.000Z");
+  const hourMs = 60 * 60 * 1000;
+  const twoDaysMs = 48 * hourMs;
+
+  assert.equal(isReminderUrgentForSort("", nowMs), false);
+  assert.equal(isReminderUrgentForSort("N/A", nowMs), false);
+  assert.equal(isReminderUrgentForSort("invalid", nowMs), false);
+  assert.equal(isReminderUrgentForSort(new Date(nowMs - hourMs).toISOString(), nowMs), true);
+  assert.equal(isReminderUrgentForSort(new Date(nowMs + hourMs).toISOString(), nowMs), true);
+  assert.equal(isReminderUrgentForSort(new Date(nowMs + twoDaysMs).toISOString(), nowMs), true);
+  assert.equal(isReminderUrgentForSort(new Date(nowMs + twoDaysMs + 1).toISOString(), nowMs), false);
+  assert.equal(isReminderUrgentForSort(new Date(nowMs + 15 * 24 * hourMs).toISOString(), nowMs), false);
+});
+
+test("sortActiveNotes moves <= 2 day reminders to top, keeps > 2 day reminders in original place, and restores when cleared", () => {
+  const nowMs = Date.parse("2026-12-26T00:00:00.000Z");
   const baseNotes = [
     { Note_ID: "n1", Title: "Pinned", Pinned: true, Sort_Order: 0, Reminder_At: "" },
     { Note_ID: "n2", Title: "First", Pinned: false, Sort_Order: 1, Reminder_At: "" },
@@ -139,27 +156,37 @@ test("sortActiveNotes moves notes with active reminders to the very top and rest
 
   // Baseline order before any reminder is turned ON
   assert.deepEqual(
-    sortActiveNotes(baseNotes).map((n) => n.Note_ID),
+    sortActiveNotes(baseNotes, nowMs).map((n) => n.Note_ID),
     ["n1", "n2", "n3", "n4", "n5"]
   );
 
-  // Turn reminders ON for n4 (later) and n5 (sooner) — both jump above even pinned n1
+  // Imminent reminders (<= 2 days) jump above pinned n1; long-date reminder (> 2 days) stays in original Sort_Order place
   const withReminders = baseNotes.map((n) => {
-    if (n.Note_ID === "n4") return Object.assign({}, n, { Reminder_At: "2026-12-26T15:00:00.000Z" });
-    if (n.Note_ID === "n5") return Object.assign({}, n, { Reminder_At: "2026-12-26T09:00:00.000Z" });
+    if (n.Note_ID === "n3") return Object.assign({}, n, { Reminder_At: "2027-01-10T09:00:00.000Z" }); // 15 days away -> stays between n2 and n4
+    if (n.Note_ID === "n4") return Object.assign({}, n, { Reminder_At: "2026-12-26T15:00:00.000Z" }); // 15h away -> top
+    if (n.Note_ID === "n5") return Object.assign({}, n, { Reminder_At: "2026-12-26T09:00:00.000Z" }); // 9h away -> top first
     return n;
   });
   assert.deepEqual(
-    sortActiveNotes(withReminders).map((n) => n.Note_ID),
+    sortActiveNotes(withReminders, nowMs).map((n) => n.Note_ID),
     ["n5", "n4", "n1", "n2", "n3"]
   );
 
-  // Turn reminders OFF — both return cleanly to their exact original positions
+  // When time advances so n3 has <= 2 days left, n3 automatically moves to upper section
+  const twoDaysBeforeN3 = Date.parse("2027-01-08T10:00:00.000Z");
+  assert.deepEqual(
+    sortActiveNotes(withReminders, twoDaysBeforeN3).map((n) => n.Note_ID),
+    ["n5", "n4", "n3", "n1", "n2"]
+  );
+
+  // Turn reminders OFF — all return cleanly to their exact original positions
   const cleared = withReminders.map((n) =>
-    n.Note_ID === "n4" || n.Note_ID === "n5" ? Object.assign({}, n, { Reminder_At: "" }) : n
+    n.Note_ID === "n3" || n.Note_ID === "n4" || n.Note_ID === "n5"
+      ? Object.assign({}, n, { Reminder_At: "" })
+      : n
   );
   assert.deepEqual(
-    sortActiveNotes(cleared).map((n) => n.Note_ID),
+    sortActiveNotes(cleared, nowMs).map((n) => n.Note_ID),
     ["n1", "n2", "n3", "n4", "n5"]
   );
 });

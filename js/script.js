@@ -435,6 +435,7 @@ let editReminderCustomDateVisible = false;
 let editReminderCustomTimeVisible = false;
 let editReminderCustomRepeatVisible = false;
 let reminderCheckTimer = null;
+let lastReminderUrgencySig = "";
 const REMINDER_CHECK_INTERVAL_MS = 15000;
 let sortableInstance = null;
 let sortableEnabled = false;
@@ -1370,6 +1371,18 @@ function isNoteReminderDue(isoString) {
   return Boolean(norm && new Date(norm).getTime() <= Date.now());
 }
 
+function isNoteReminderUrgent(isoString, nowMs) {
+  if (window.SheetKeepUtils && typeof window.SheetKeepUtils.isReminderUrgentForSort === "function") {
+    return window.SheetKeepUtils.isReminderUrgentForSort(isoString, nowMs);
+  }
+  const norm = getNoteReminderAt({ Reminder_At: isoString });
+  if (!norm) return false;
+  const remMs = new Date(norm).getTime();
+  if (!Number.isFinite(remMs)) return false;
+  const now = typeof nowMs === "number" && Number.isFinite(nowMs) ? nowMs : Date.now();
+  return remMs - now <= 2 * 24 * 60 * 60 * 1000;
+}
+
 function toDateTimeLocalStr(isoString) {
   if (window.SheetKeepUtils && typeof window.SheetKeepUtils.toDateTimeLocalValue === "function") {
     return window.SheetKeepUtils.toDateTimeLocalValue(isoString);
@@ -1685,9 +1698,18 @@ function checkDueReminders() {
       }
     } catch (e) {}
   });
+  const urgencySig = notes
+    .filter((n) => n && n.Status === "Active")
+    .map((n) => String(n.Note_ID || "") + ":" + (isNoteReminderUrgent(getNoteReminderAt(n), nowMs) ? "1" : "0"))
+    .sort()
+    .join(",");
+  const urgencyChanged = Boolean(lastReminderUrgencySig) && urgencySig !== lastReminderUrgencySig;
+  lastReminderUrgencySig = urgencySig;
   if (changed) {
     saveFiredReminders(session.userId, fired);
     playReminderChime();
+    renderWorkspace();
+  } else if (urgencyChanged) {
     renderWorkspace();
   }
 }
@@ -3015,15 +3037,18 @@ function reconcileGridCards(grid, entries) {
 
 function renderWorkspace() {
   const utils = window.SheetKeepUtils;
+  const nowMs = Date.now();
   const rawActive = notes.filter((n) => n.Status === "Active");
   const activeList =
     utils && typeof utils.sortActiveNotes === "function"
-      ? utils.sortActiveNotes(rawActive)
+      ? utils.sortActiveNotes(rawActive, nowMs)
       : rawActive.sort((a, b) => {
           const ar = getNoteReminderAt(a);
           const br = getNoteReminderAt(b);
-          if (Boolean(ar) !== Boolean(br)) return br ? 1 : -1;
-          if (ar && br) {
+          const aUrgent = isNoteReminderUrgent(ar, nowMs) ? 1 : 0;
+          const bUrgent = isNoteReminderUrgent(br, nowMs) ? 1 : 0;
+          if (aUrgent !== bUrgent) return bUrgent - aUrgent;
+          if (aUrgent && bUrgent) {
             const diff = new Date(ar).getTime() - new Date(br).getTime();
             if (diff !== 0) return diff;
           }
@@ -3450,6 +3475,7 @@ function renderWorkspace() {
       const cardReminderAt = !isTrash ? getNoteReminderAt(note) : "";
       const hasReminder = Boolean(cardReminderAt);
       const isCardReminderDue = hasReminder && isNoteReminderDue(cardReminderAt);
+      const isCardReminderUrgent = hasReminder && isNoteReminderUrgent(cardReminderAt, nowMs);
       const shareRecord = !isTrash ? ownedSharesMap.get(note.Note_ID) : null;
       const isActivelyShared = Boolean(
         shareRecord && (shareRecord.publicEnabled || (Array.isArray(shareRecord.collaborators) && shareRecord.collaborators.length > 0))
@@ -3495,6 +3521,7 @@ function renderWorkspace() {
         pinned ? "1" : "0",
         cardReminderAt,
         isCardReminderDue ? "1" : "0",
+        isCardReminderUrgent ? "1" : "0",
         getCleanReminderError(note),
         String(note.Reminder_Sent || ""),
         note.Subscription_ID && String(note.Subscription_ID).toUpperCase() !== "N/A" ? "1" : "0",
@@ -3514,6 +3541,7 @@ function renderWorkspace() {
       card.dataset.noteId = note.Note_ID;
       card.dataset.pinned = pinned ? "true" : "false";
       card.dataset.reminder = hasReminder ? "true" : "false";
+      card.dataset.reminderUrgent = isCardReminderUrgent ? "true" : "false";
       card.dataset.reminderDue = isCardReminderDue ? "true" : "false";
       if (cardBgTheme && cardBgTheme.key !== "none" && cardBgTheme.url) {
         const isLightCardBg = cardBgTheme.isLightSurface !== false;
@@ -3534,7 +3562,7 @@ function renderWorkspace() {
         card.style.borderColor =
           isCardReminderDue
             ? "rgba(251,113,133,0.65)"
-            : hasReminder && note.Color === "white"
+            : isCardReminderUrgent && note.Color === "white"
               ? "rgba(99,102,241,0.5)"
               : pinned && note.Color === "white"
                 ? "rgba(245,158,11,0.45)"
@@ -3543,7 +3571,7 @@ function renderWorkspace() {
       card.className = "note-card rounded-2xl border flex flex-col justify-between " +
         (isCardReminderDue
           ? "note-card-reminder-due "
-          : hasReminder
+          : isCardReminderUrgent
             ? "ring-1 ring-indigo-400/30 "
             : pinned
               ? "ring-1 ring-amber-400/25 "
@@ -3556,7 +3584,7 @@ function renderWorkspace() {
       topBar.style.backgroundColor =
         isCardReminderDue
           ? "#F43F5E"
-          : hasReminder && note.Color === "white"
+          : isCardReminderUrgent && note.Color === "white"
             ? "#6366F1"
             : pinned && note.Color === "white"
               ? "#F59E0B"
@@ -3600,7 +3628,7 @@ function renderWorkspace() {
         deletedKicker.className = "block text-[11px] font-medium text-slate-400 mb-1";
         deletedKicker.textContent = "Deleted";
         top.appendChild(deletedKicker);
-      } else if (hasReminder) {
+      } else if (isCardReminderUrgent) {
         const remKicker = document.createElement("span");
         remKicker.className =
           "reminder-kicker inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider mb-1 " +
@@ -3835,7 +3863,7 @@ function setupSortable(enabled) {
     onMove(evt) {
       if (evt && evt.dragged && evt.related) {
         return (
-          evt.dragged.dataset.reminder === evt.related.dataset.reminder &&
+          evt.dragged.dataset.reminderUrgent === evt.related.dataset.reminderUrgent &&
           evt.dragged.dataset.pinned === evt.related.dataset.pinned
         );
       }
@@ -3843,12 +3871,12 @@ function setupSortable(enabled) {
     },
     onEnd(evt) {
       const draggedEl = evt && evt.item;
-      const draggedIsReminder = Boolean(draggedEl && draggedEl.dataset.reminder === "true");
+      const draggedIsUrgentReminder = Boolean(draggedEl && draggedEl.dataset.reminderUrgent === "true");
       const draggedIsPinned = Boolean(draggedEl && draggedEl.dataset.pinned === "true");
       const groupCards = Array.from(grid.children).filter(
         (el) =>
           el.dataset.noteId &&
-          (el.dataset.reminder === "true") === draggedIsReminder &&
+          (el.dataset.reminderUrgent === "true") === draggedIsUrgentReminder &&
           (el.dataset.pinned === "true") === draggedIsPinned
       );
       if (groupCards.length > 0) {
