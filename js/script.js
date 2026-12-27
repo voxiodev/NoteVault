@@ -466,7 +466,6 @@ const PUBLIC_AUTH_ACTIONS = new Set([
   "signup",
   "send_signup_otp",
   "verify_signup_otp",
-  "reset_password",
   "send_otp",
   "verify_otp",
   "reset_password_otp",
@@ -2278,7 +2277,6 @@ const PROFILE_SUBPAGE_TITLES = {
   "profile-details-modal": "Change Personal Details",
   "change-pass-modal": "Change Password",
   "change-username-modal": "Change Username",
-  "change-pin-modal": "Change PIN",
   "delete-account-modal": "Delete Account",
   "delete-account-confirm-modal": "Confirm Delete Account",
   "profile-archive-panel": "Archive"
@@ -5421,14 +5419,6 @@ if (toggleForgotNewpassBtn) {
     );
   });
 }
-
-["signup-pin", "forgot-pin"].forEach((id) => {
-  const el = document.getElementById(id);
-  if (!el) return;
-  el.addEventListener("input", (e) => {
-    e.target.value = e.target.value.replace(/\D/g, "").slice(0, 4);
-  });
-});
 
 function setLoginButtonLoading(isLoading) {
   const btn = document.getElementById("login-submit-btn");
@@ -8735,7 +8725,7 @@ document.getElementById("delete-note-modal").addEventListener("click", (e) => {
   if (e.target === document.getElementById("delete-note-modal")) closeDeleteNoteModal();
 });
 
-// Change Password Modal (Apps Script reset_password via 4-Digit Security PIN)
+// Password visibility helpers
 const EYE_OPEN_PATHS = '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>';
 const EYE_OFF_PATHS = '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/>';
 
@@ -8922,99 +8912,7 @@ document.getElementById("change-pass-form").addEventListener("submit", async (e)
   }
 });
 
-// Change Recovery PIN Modal (Apps Script update_pin verified by Current Password)
-function openChangePinModal() {
-  if (!ensureSessionForProfileModal()) return;
-  const panel = document.getElementById("change-pin-modal");
-  if (!panel) return;
-  const passEl = document.getElementById("change-pin-password");
-  const newEl = document.getElementById("change-pin-new");
-  const confirmEl = document.getElementById("change-pin-confirm");
-  if (passEl) passEl.value = "";
-  if (newEl) newEl.value = "";
-  if (confirmEl) confirmEl.value = "";
-  setPasswordFieldVisibility("change-pin-password", "toggle-change-pin-password-btn", "change-pin-password-eye-icon", false, "current password");
-  showProfileSubpage("change-pin-modal");
-  if (passEl) {
-    try { passEl.focus(); } catch (_) {}
-  }
-}
-function closeChangePinModal() {
-  if (activeProfileSubpage === "change-pin-modal") {
-    showProfileSubpage("");
-  } else {
-    const panel = document.getElementById("change-pin-modal");
-    if (panel) panel.classList.add("hidden");
-  }
-}
-const toggleChangePinPassBtn = document.getElementById("toggle-change-pin-password-btn");
-if (toggleChangePinPassBtn) {
-  toggleChangePinPassBtn.addEventListener("click", () => {
-    const inp = document.getElementById("change-pin-password");
-    setPasswordFieldVisibility(
-      "change-pin-password",
-      "toggle-change-pin-password-btn",
-      "change-pin-password-eye-icon",
-      inp ? inp.type === "password" : false,
-      "current password"
-    );
-  });
-}
-const profileChangePinBtn = document.getElementById("profile-change-pin-btn");
-if (profileChangePinBtn) profileChangePinBtn.addEventListener("click", openChangePinModal);
-const changePinCancelBtn = document.getElementById("change-pin-cancel-btn");
-if (changePinCancelBtn) changePinCancelBtn.addEventListener("click", closeChangePinModal);
-
-const changePinForm = document.getElementById("change-pin-form");
-if (changePinForm) {
-  changePinForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (!session) return;
-    const currentPassword = document.getElementById("change-pin-password").value;
-    const newPin = document.getElementById("change-pin-new").value.trim();
-    const confirmPin = document.getElementById("change-pin-confirm").value.trim();
-    if (!currentPassword) {
-      notify("error", "Password Required", "Enter your current password to verify this change.");
-      return;
-    }
-    if (!/^\d{4}$/.test(newPin)) {
-      notify("error", "Invalid PIN", "New recovery PIN must be exactly 4 digits.");
-      return;
-    }
-    if (newPin !== confirmPin) {
-      notify("error", "PIN Mismatch", "New PIN and confirmation PIN must match.");
-      return;
-    }
-    const btn = document.getElementById("change-pin-submit-btn");
-    btn.disabled = true;
-    btn.textContent = "Updating...";
-    try {
-      const res = await apiPost({
-        action: "update_pin",
-        userId: session.userId,
-        sessionToken: session.sessionToken,
-        currentPassword,
-        newPin
-      });
-      if (res && res.success) {
-        closeChangePinModal();
-        notify("success", "Recovery PIN Updated", "Your 4-digit recovery PIN has been updated.", 4500);
-      } else if (res && (res.code === "UNSUPPORTED_ACTION" || /unsupported post action|temporarily unavailable/i.test(String(res.message || "")))) {
-        console.error("[PinUpdate] Action unsupported on server:", res);
-        notify("warning", "Unavailable", "This feature is temporarily unavailable. Please try again later.", 5000);
-      } else {
-        notify("error", "Update Failed", (res && res.message) || "Current password is incorrect.");
-      }
-    } catch (err) {
-      notify("error", "Connection Error", "Unable to connect right now. Please try again.");
-    } finally {
-      btn.disabled = false;
-      btn.textContent = "Update PIN";
-    }
-  });
-}
-
-// Delete Account Two-Step Modal Flow (Verify Email/Username, Password & PIN -> Final Confirm)
+// Delete Account Two-Step Modal Flow (Verify Email/Username & Password -> Final Confirm)
 let pendingDeleteAccountCreds = null;
 let deleteAccountInFlight = false;
 
@@ -9022,10 +8920,8 @@ function clearDeleteAccountInputs() {
   pendingDeleteAccountCreds = null;
   const emailEl = document.getElementById("del-acct-email");
   const passEl = document.getElementById("del-acct-password");
-  const pinEl = document.getElementById("del-acct-pin");
   if (emailEl) emailEl.value = "";
   if (passEl) passEl.value = "";
-  if (pinEl) pinEl.value = "";
   setPasswordFieldVisibility("del-acct-password", "toggle-del-acct-password-btn", "del-acct-password-eye-icon", false, "password");
 }
 
@@ -9105,14 +9001,6 @@ if (toggleDelAcctPasswordBtn) {
   });
 }
 
-const delAcctPinInput = document.getElementById("del-acct-pin");
-if (delAcctPinInput) {
-  delAcctPinInput.addEventListener("input", () => {
-    const digitsOnly = delAcctPinInput.value.replace(/\D/g, "").slice(0, 4);
-    if (delAcctPinInput.value !== digitsOnly) delAcctPinInput.value = digitsOnly;
-  });
-}
-
 const deleteAccountForm = document.getElementById("delete-account-form");
 if (deleteAccountForm) {
   deleteAccountForm.addEventListener("submit", (e) => {
@@ -9120,7 +9008,6 @@ if (deleteAccountForm) {
     if (!session) return;
     const email = (document.getElementById("del-acct-email").value || "").trim();
     const password = document.getElementById("del-acct-password").value || "";
-    const pin = (document.getElementById("del-acct-pin").value || "").trim();
 
     if (!email) {
       notify("error", "Required Field", "Enter your email or username.");
@@ -9137,13 +9024,8 @@ if (deleteAccountForm) {
       document.getElementById("del-acct-password").focus();
       return;
     }
-    if (!/^\d{4}$/.test(pin)) {
-      notify("error", "Invalid PIN", "Enter your 4-digit numeric Security PIN.");
-      document.getElementById("del-acct-pin").focus();
-      return;
-    }
 
-    openDeleteAccountConfirmModal({ email, password, pin });
+    openDeleteAccountConfirmModal({ email, password });
   });
 }
 
@@ -9161,8 +9043,7 @@ if (delAcctConfirmYesBtn) {
         userId: activeUserId,
         sessionToken: activeToken,
         email: creds.email,
-        password: creds.password,
-        pin: creds.pin
+        password: creds.password
       });
       if (res && res.success) {
         safeStorage.remove("sheetkeep_cache_" + activeUserId);
@@ -9181,11 +9062,9 @@ if (delAcctConfirmYesBtn) {
         showProfileSubpage("delete-account-modal", "Delete Account");
         pendingDeleteAccountCreds = null;
         const passEl = document.getElementById("del-acct-password");
-        const pinEl = document.getElementById("del-acct-pin");
         if (passEl) passEl.value = "";
-        if (pinEl) pinEl.value = "";
         if (passEl) passEl.focus();
-        notify("error", "Verification Failed", res.message || "Email, password, or PIN is incorrect.", 5000);
+        notify("error", "Verification Failed", res.message || "Email or password is incorrect.", 5000);
       } else if (res && res.code === "UNAUTHORIZED") {
         closeDeleteAccountModals(true);
         await logoutUser({ explicit: true, silentToast: true, skipRemoteLogout: true });

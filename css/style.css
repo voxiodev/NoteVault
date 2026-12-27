@@ -2586,8 +2586,7 @@ html.light-mode #change-pass-strength-track {
 }
 
 html.light-mode #toggle-change-pass-new-btn:hover,
-html.light-mode #toggle-change-pass-confirm-btn:hover,
-html.light-mode #toggle-change-pin-password-btn:hover {
+html.light-mode #toggle-change-pass-confirm-btn:hover {
   color: #0f172a !important;
 }
 
@@ -2902,7 +2901,6 @@ html.light-mode #profile-copy-email-btn:hover {
 html.light-mode #profile-edit-save-btn,
 html.light-mode #change-pass-submit-btn,
 html.light-mode #change-username-submit-btn,
-html.light-mode #change-pin-submit-btn,
 html.light-mode #del-acct-next-btn,
 html.light-mode #del-acct-confirm-yes-btn {
   color: #ffffff !important;
@@ -2950,7 +2948,6 @@ html.light-mode #profile-view .profile-menu-row .profile-menu-chevron {
 #profile-edit-btn,
 #profile-change-pass-btn,
 #profile-change-username-btn,
-#profile-change-pin-btn,
 #profile-delete-account-btn,
 #profile-archive-btn {
   position: relative;
@@ -2964,7 +2961,6 @@ html.light-mode #profile-view .profile-menu-row .profile-menu-chevron {
 #profile-edit-btn > *,
 #profile-change-pass-btn > *,
 #profile-change-username-btn > *,
-#profile-change-pin-btn > *,
 #profile-delete-account-btn > *,
 #profile-archive-btn > * {
   pointer-events: none;

@@ -480,10 +480,10 @@ function getAuthPepper_() {
   try {
     if (typeof PropertiesService !== "undefined" && PropertiesService.getScriptProperties) {
       var props = PropertiesService.getScriptProperties();
-      var pepper = props.getProperty("SHEETKEEP_AUTH_PEPPER");
+      var pepper = props.getProperty("NoteVault_AUTH_PEPPER");
       if (!pepper) {
         pepper = Utilities.getUuid().replace(/-/g, "") + Utilities.getUuid().replace(/-/g, "");
-        props.setProperty("SHEETKEEP_AUTH_PEPPER", pepper);
+        props.setProperty("NoteVault_AUTH_PEPPER", pepper);
       }
       return pepper;
     }
@@ -2229,7 +2229,7 @@ function handleUploadImage_(params) {
     file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
     try {
       if (typeof file.setDescription === "function") {
-        file.setDescription("sheetkeep_owner:" + userId);
+        file.setDescription("NoteVault_owner:" + userId);
       }
     } catch (_descErr) {
       // Optional ownership tag for unsaved TEMP_ uploads
@@ -2410,7 +2410,7 @@ function handleDeleteMedia_(params) {
     if (typeof DriveApp !== "undefined" && typeof DriveApp.getFileById === "function") {
       var tempFile = DriveApp.getFileById(fileId);
       if (tempFile && typeof tempFile.getDescription === "function") {
-        ownerMatched = String(tempFile.getDescription() || "").trim() === "sheetkeep_owner:" + userId;
+        ownerMatched = String(tempFile.getDescription() || "").trim() === "NoteVault_owner:" + userId;
       }
     }
   } catch (_tempErr) {
@@ -4505,7 +4505,7 @@ function sendOneSignalPush_(appId, restApiKey, subscriptionId, heading, content)
     include_subscription_ids: [cleanSubId],
     headings: { en: heading },
     contents: { en: content },
-    url: "https://voxiodev.github.io/SheetKeep/"
+    url: "https://voxiodev.github.io/NoteVault/"
   };
 
   var options = {

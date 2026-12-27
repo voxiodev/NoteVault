@@ -29,6 +29,13 @@ function createGasSandbox() {
       deleteRow: (row1) => {
         rows.splice(row1 - 1, 1);
       },
+      deleteColumn: (col1) => {
+        for (let r = 0; r < rows.length; r++) {
+          if (col1 - 1 < rows[r].length) {
+            rows[r].splice(col1 - 1, 1);
+          }
+        }
+      },
       getDataRange: () => {
         const lastR = Math.max(1, sheetObj.getLastRow());
         const lastC = Math.max(1, sheetObj.getLastColumn());
@@ -73,6 +80,7 @@ function createGasSandbox() {
 
   const ss = {
     getSheetByName: (name) => sheets.get(name) || null,
+    getSheets: () => Array.from(sheets.values()),
     insertSheet: (name) => {
       const s = makeSheet(name);
       sheets.set(name, s);
@@ -508,65 +516,60 @@ test("Code.gs update_profile updates name and email/username, blocks duplicates,
   assert.equal(pubGet.data.ownerName, "Alice New");
 });
 
-test("Code.gs update_pin verifies current password, enforces 4 digits, and updates recovery PIN", () => {
+test("Code.gs removes PIN/PIN_Hash via cleanupUnusedColumns and auto-syncs removed schema columns safely", () => {
   const gas = createGasSandbox();
 
-  const user = gas.callPost({
-    action: "signup",
-    fullName: "PIN User",
-    email: "pinuser@example.com",
-    username: "pin_user",
-    password: "password123",
-    pin: "1234"
-  }).data;
+  // Seed legacy Users_Data sheet containing Pin & PIN_Hash columns alongside real user data
+  const usersSheet = gas.ss.insertSheet("Users_Data");
+  usersSheet.getRange(1, 1, 2, 12).setValues([
+    ["User_ID", "Full_Name", "Email", "Username", "Password_Hash", "Pin", "PIN_Hash", "Session_Token", "Created_At", "Theme", "Avatar_URL", "LatestDeviceID"],
+    ["USR_1", "Alice", "alice@example.com", "alice", "hash_pw", "1234", "hash_pin", "tok_1", "14-12-2026 07:30:00 PM", "dark", "", "N/A"]
+  ]);
 
-  // Reject wrong password
-  const badPass = gas.callPost({
-    action: "update_pin",
-    userId: user.userId,
-    sessionToken: user.sessionToken,
-    currentPassword: "wrongpassword",
-    newPin: "5678"
-  });
-  assert.equal(badPass.success, false);
-  assert.match(badPass.message, /incorrect/i);
+  // Also seed a sheet with an extra column that is not in active SCHEMA_CONFIG
+  const notesSheet = gas.ss.insertSheet("Notes_Data");
+  notesSheet.getRange(1, 1, 2, 4).setValues([
+    ["Note_ID", "User_ID", "Old_Legacy_Col", "Title"],
+    ["N_1", "USR_1", "obsolete-data", "Keep Me"]
+  ]);
 
-  // Reject invalid PIN format
-  const badPin = gas.callPost({
-    action: "update_pin",
-    userId: user.userId,
-    sessionToken: user.sessionToken,
-    currentPassword: "password123",
-    newPin: "12ab"
-  });
-  assert.equal(badPin.success, false);
+  // Run one-time cleanup function
+  const res = gas.sandbox.cleanupUnusedColumns();
+  assert.equal(res.success, true);
 
-  // Valid PIN change
-  const ok = gas.callPost({
-    action: "update_pin",
-    userId: user.userId,
-    sessionToken: user.sessionToken,
-    currentPassword: "password123",
-    newPin: "9876"
-  });
-  assert.equal(ok.success, true);
+  const userHeaders = usersSheet.getRange(1, 1, 1, usersSheet.getLastColumn()).getValues()[0];
+  assert.equal(userHeaders.includes("Pin"), false);
+  assert.equal(userHeaders.includes("PIN_Hash"), false);
+  assert.equal(userHeaders.includes("Email"), true);
+  assert.equal(userHeaders.includes("Password_Hash"), true);
 
-  // Old PIN no longer resets password; new PIN succeeds
-  const oldReset = gas.callPost({
-    action: "reset_password",
-    email: "pinuser@example.com",
-    pin: "1234",
-    newPassword: "newpassword456"
-  });
-  assert.equal(oldReset.success, false);
+  const aliceRow = usersSheet.getRange(2, 1, 1, userHeaders.length).getValues()[0];
+  assert.equal(aliceRow[userHeaders.indexOf("User_ID")], "USR_1");
+  assert.equal(aliceRow[userHeaders.indexOf("Email")], "alice@example.com");
+  assert.equal(aliceRow[userHeaders.indexOf("Password_Hash")], "hash_pw");
+  assert.equal(aliceRow[userHeaders.indexOf("Session_Token")], "tok_1");
 
-  const newReset = gas.callPost({
-    action: "reset_password",
-    email: "pinuser@example.com",
-    pin: "9876",
-    newPassword: "newpassword456"
-  });
-  assert.equal(newReset.success, true);
+  // Extra unused column removed from Notes_Data while active data stays intact
+  const noteHeaders = notesSheet.getRange(1, 1, 1, notesSheet.getLastColumn()).getValues()[0];
+  assert.equal(noteHeaders.includes("Old_Legacy_Col"), false);
+  const noteRow = notesSheet.getRange(2, 1, 1, noteHeaders.length).getValues()[0];
+  assert.equal(noteRow[noteHeaders.indexOf("Note_ID")], "N_1");
+  assert.equal(noteRow[noteHeaders.indexOf("Title")], "Keep Me");
+
+  // Auto-sync test: if a new obsolete column appears or deployment schema changes,
+  // doPost automatically removes it without hurting active columns
+  usersSheet.getRange(1, userHeaders.length + 1).setValue("Pin");
+  usersSheet.getRange(2, userHeaders.length + 1).setValue("9999");
+  const health = gas.callPost({ action: "health" });
+  assert.equal(health.success, true);
+  const headersAfterPost = usersSheet.getRange(1, 1, 1, usersSheet.getLastColumn()).getValues()[0];
+  assert.equal(headersAfterPost.includes("Pin"), false);
+  assert.equal(usersSheet.getRange(2, headersAfterPost.indexOf("Email") + 1).getValue(), "alice@example.com");
+  assert.equal(headersAfterPost.includes("PIN_Hash"), false);
+
+  // update_pin and legacy PIN reset_password endpoints are disabled
+  assert.equal(gas.callPost({ action: "update_pin", userId: "USR_1", sessionToken: "tok_1" }).success, false);
+  assert.equal(gas.callPost({ action: "reset_password", email: "alice@example.com", pin: "1234", newPassword: "newpassword" }).success, false);
 });
 
 test("Code.gs enforces single-device login: new login immediately invalidates old device and prevents old logout from kicking active device", () => {
@@ -653,14 +656,14 @@ test("Code.gs enforces single-device login: new login immediately invalidates ol
   assert.equal(checkB2.success, false);
   assert.equal(checkB2.code, "SESSION_REPLACED");
 
-  // Re-login Device C and confirm reset_password revokes it
+  // Re-login Device C and confirm update_password revokes it
   const loginC = gas.callPost({ action: "login", email: "single@example.com", password: "password123" });
   const tokenC = loginC.data.sessionToken;
   assert.equal(gas.callGet({ action: "check_session", userId, sessionToken: tokenC }).success, true);
   const resetRes = gas.callPost({
-    action: "reset_password",
-    email: "single@example.com",
-    pin: "4321",
+    action: "update_password",
+    userId,
+    sessionToken: tokenC,
     newPassword: "newpassword789"
   });
   assert.equal(resetRes.success, true);
@@ -837,23 +840,10 @@ test("delete_account enforces session, email, password, and PIN checks and casca
     userId: alice.userId,
     sessionToken: alice.sessionToken,
     email: "alice.del@example.com",
-    password: "WrongPassword!",
-    pin: "2468"
+    password: "WrongPassword!"
   });
   assert.equal(badPass.success, false);
   assert.equal(badPass.code, "INVALID_CREDENTIALS");
-
-  // Wrong PIN rejected
-  const badPin = gas.callPost({
-    action: "delete_account",
-    userId: alice.userId,
-    sessionToken: alice.sessionToken,
-    email: "alice.del@example.com",
-    password: "StrongPassword1!",
-    pin: "9999"
-  });
-  assert.equal(badPin.success, false);
-  assert.equal(badPin.code, "INVALID_CREDENTIALS");
 
   // Alice's note is still intact after rejected attempts
   const stillThere = gas.callGet({
@@ -924,7 +914,6 @@ test("v2 salted hashing, legacy upgrade, rate limiting, unified errors, check_se
   const usersSheet = gas.ss.getSheetByName("Users_Data");
   const uRows = usersSheet.getDataRange().getValues();
   assert.ok(String(uRows[1][4]).startsWith("v2$"));
-  assert.ok(String(uRows[1][5]).startsWith("v2$"));
 
   // check_session returns verified user profile fields
   const cs = gas.callPost({ action: "check_session", userId, sessionToken });
@@ -950,11 +939,6 @@ test("v2 salted hashing, legacy upgrade, rate limiting, unified errors, check_se
   assert.equal(blockedLogin.success, false);
   assert.equal(blockedLogin.code, "RATE_LIMITED");
 
-  // Unified reset_password error message
-  const unknownReset = gas.callPost({ action: "reset_password", email: "nobody@example.com", pin: "1111", newPassword: "NewPassword1!" });
-  const wrongPinReset = gas.callPost({ action: "reset_password", email: "sec@example.com", pin: "1111", newPassword: "NewPassword1!" });
-  assert.equal(unknownReset.message, wrongPinReset.message);
-
   // Legacy unsalted SHA-256 hash transparently upgrades to v2$ on successful login
   const legacyHash = crypto.createHash("sha256").update("LegacyPass1!").digest("hex");
   usersSheet.getRange(2, 5).setValue(legacyHash);
@@ -963,8 +947,7 @@ test("v2 salted hashing, legacy upgrade, rate limiting, unified errors, check_se
     fullName: "Legacy User",
     email: "legacy@example.com",
     username: "legacy_user",
-    password: "LegacyPass1!",
-    pin: "5555"
+    password: "LegacyPass1!"
   });
   assert.equal(su2.success, true);
   usersSheet.getRange(3, 5).setValue(legacyHash);
@@ -1367,11 +1350,11 @@ test("Code.gs enforces required unique Username + Email as one unified account i
   assert.equal(renameUser.success, true);
   assert.equal(renameUser.data.username, "priya.codes");
 
-  // 8. reset_password works via username
+  // 8. update_password works for signed-in username session
   const resetByUsername = gas.callPost({
-    action: "reset_password",
-    email: "PRIYA.CODES",
-    pin: "2468",
+    action: "update_password",
+    userId: ok.data.userId,
+    sessionToken: loginByUsername.data.sessionToken,
     newPassword: "newPassword99!"
   });
   assert.equal(resetByUsername.success, true);
@@ -1389,8 +1372,7 @@ test("Code.gs enforces required unique Username + Email as one unified account i
     userId: ok.data.userId,
     sessionToken: reLogin.data.sessionToken,
     email: "@priya.codes",
-    password: "newPassword99!",
-    pin: "2468"
+    password: "newPassword99!"
   });
   assert.equal(delByUsername.success, true);
   assert.equal(gas.ss.getSheetByName("Users_Data").getDataRange().getValues().length, 2); // header + Ravi
