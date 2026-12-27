@@ -4686,6 +4686,26 @@ function syncEditChipBar() {
   }
 }
 
+function syncEditArchiveButton(noteStatus, isCollab) {
+  const btn = document.getElementById("edit-save-btn");
+  if (!btn) return;
+  if (isCollab) {
+    btn.setAttribute("aria-label", "Save note");
+    btn.setAttribute("title", "Save note");
+    btn.setAttribute("aria-pressed", "false");
+    btn.innerHTML =
+      '<svg class="h-[19px] w-[19px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+    return;
+  }
+  const isArchived = noteStatus === "Archived";
+  btn.setAttribute("aria-label", isArchived ? "Unarchive note" : "Archive note");
+  btn.setAttribute("title", isArchived ? "Unarchive note" : "Archive note");
+  btn.setAttribute("aria-pressed", String(isArchived));
+  btn.innerHTML = isArchived
+    ? '<svg class="h-[19px] w-[19px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 8h18"/><path d="M12 17v-6"/><path d="m9.5 13.5 2.5-2.5 2.5 2.5"/></svg>'
+    : '<svg class="h-[19px] w-[19px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 8h18"/><path d="M12 11v6"/><path d="m9.5 14.5 2.5 2.5 2.5-2.5"/></svg>';
+}
+
 function openEditModal(note, options) {
   const isCollab = Boolean(note && note.sharedOwnerId);
   editModalIsCollab = isCollab;
@@ -4698,6 +4718,7 @@ function openEditModal(note, options) {
   if (addMenuBtn) addMenuBtn.classList.toggle("hidden", isCollab);
   if (paletteBtn) paletteBtn.classList.toggle("hidden", isCollab);
   if (pinBtn) pinBtn.classList.toggle("hidden", isCollab);
+  syncEditArchiveButton(note && note.Status, isCollab);
 
   document.getElementById("edit-id").value = note.Note_ID;
   document.getElementById("edit-title").value = note.Title || "";
@@ -9672,6 +9693,97 @@ document.getElementById("edit-form").addEventListener("submit", async (e) => {
   if (editModalMode !== "edit") return;
   await persistCurrentEditNote({ silentClose: false });
 });
+
+async function toggleArchiveCurrentEditNote() {
+  if (editModalMode !== "edit") return;
+  if (editModalIsCollab) {
+    await persistCurrentEditNote({ silentClose: false });
+    return;
+  }
+  if (!session || !session.userId || !session.sessionToken) {
+    notify("error", "Session Expired", "Please sign in again before archiving notes.");
+    return;
+  }
+  const noteIdEl = document.getElementById("edit-id");
+  const noteId = noteIdEl ? String(noteIdEl.value || "") : "";
+  if (!noteId) return;
+
+  if (editChecklistMode) syncChecklistToHiddenInput();
+  else syncEditorToHiddenInput();
+  const titleVal = ((document.getElementById("edit-title") && document.getElementById("edit-title").value) || "").trim();
+  const contentVal = ((document.getElementById("edit-content") && document.getElementById("edit-content").value) || "").trim();
+  let existing = notes.find((n) => n.Note_ID === noteId);
+
+  if (!existing && noteId.startsWith("TEMP_")) {
+    if (!titleVal && !contentVal && editAttachments.length === 0) {
+      closeEditModal({ skipAutoSave: true });
+      notify("info", "Empty Note Discarded", "Add a title, text, or attachment to save or archive a note.", 2400);
+      return;
+    }
+    await persistCurrentEditNote({ silentClose: true });
+    existing = notes.find((n) => n.Note_ID === noteId);
+    if (!existing) return;
+  } else if (existing) {
+    const currentSnap = getEditNoteSnapshotKey();
+    if (editInitialSnapshot && currentSnap !== editInitialSnapshot) {
+      await persistCurrentEditNote({ silentClose: true });
+      existing = notes.find((n) => n.Note_ID === noteId) || existing;
+    }
+  }
+
+  if (!existing) return;
+
+  if (existing.Status === "Archived") {
+    const wasPinned = Boolean(editPinned);
+    closeEditModal({ skipAutoSave: true });
+    await unarchiveNoteSnapshot([{ id: noteId, pinned: wasPinned }]);
+    return;
+  }
+
+  const prevPinned = isNotePinned(existing) || Boolean(editPinned);
+  const istNow = formatIST(new Date());
+  mutationEpoch++;
+  setPinOverride(noteId, false);
+  notes = notes.map((n) =>
+    n.Note_ID === noteId
+      ? Object.assign({}, n, { Status: "Archived", Pinned: false, Updated_At: istNow })
+      : n
+  );
+  saveCache();
+  renderWorkspace();
+  closeEditModal({ skipAutoSave: true });
+
+  notify("info", "Note Archived", "Moved out of your active notes.", 5200, {
+    actions: [
+      {
+        label: "Undo",
+        onClick: () => unarchiveNoteSnapshot([{ id: noteId, pinned: prevPinned }])
+      }
+    ]
+  });
+
+  if (navigator.onLine === false) return;
+  const targetId = await resolveServerNoteId(noteId);
+  if (!targetId || targetId.startsWith("TEMP_")) return;
+  try {
+    await apiPost({
+      action: "archive",
+      userId: session.userId,
+      sessionToken: session.sessionToken,
+      noteId: targetId,
+      archived: "true"
+    });
+  } catch (err) {
+    // Silent background retry on next sync
+  }
+}
+
+const editTopArchiveBtn = document.getElementById("edit-save-btn");
+if (editTopArchiveBtn) {
+  editTopArchiveBtn.addEventListener("click", () => {
+    toggleArchiveCurrentEditNote();
+  });
+}
 
 async function syncServerEditNote(noteId, editSnapshot, nextPinned, nextReminderAt, istNow) {
 

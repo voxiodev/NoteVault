@@ -203,14 +203,16 @@ test("mergePinOverrides preserves local pin state and clears pins on trashed not
   assert.equal(merged[2].Pinned, false);
 });
 
-test("buildSharePayload formats title, category, and content cleanly", () => {
+test("buildSharePayload formats only title and content without category labels", () => {
   const full = buildSharePayload({
     Title: "Sprint Release",
-    Category: "Work",
+    Category: "Work, Urgent",
     Content: "Deploy v2 at 5 PM."
   });
   assert.equal(full.title, "Sprint Release");
-  assert.equal(full.text, "Sprint Release\nCategory: Work\n\nDeploy v2 at 5 PM.");
+  assert.equal(full.text, "Sprint Release\n\nDeploy v2 at 5 PM.");
+  assert.equal(full.text.includes("Category:"), false);
+  assert.equal(full.text.includes("Work"), false);
 
   const minimal = buildSharePayload({ Title: "", Category: "N/A", Content: "" });
   assert.equal(minimal.title, "Untitled Note");
@@ -297,6 +299,11 @@ test("reconcileOptimisticNote swaps TEMP_ ID with server Note_ID while preservin
   assert.equal(result.notes[0].Pinned, true);
   assert.equal(result.localEdited, true);
   assert.equal(result.localPinnedChanged, true);
+
+  const archivedLocal = [Object.assign({}, localList[0], { Status: "Archived", Pinned: false })];
+  const archivedRes = reconcileOptimisticNote(archivedLocal, "TEMP_123", serverNote);
+  assert.equal(archivedRes.notes[0].Status, "Archived");
+  assert.equal(archivedRes.localArchived, true);
 });
 
 test("mergeNotesWithUnsynced keeps TEMP_ offline notes ahead of fetched server notes", () => {

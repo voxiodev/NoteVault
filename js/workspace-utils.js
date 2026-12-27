@@ -161,12 +161,8 @@
   function buildSharePayload(note) {
     const item = note && typeof note === "object" ? note : {};
     const title = String(item.Title || "").trim() || "Untitled Note";
-    const category = String(item.Category || "").trim();
     const content = String(item.Content || "").trim();
     const lines = [title];
-    if (category && category !== "N/A") {
-      lines.push("Category: " + category);
-    }
     if (content) {
       lines.push("", content);
     }
@@ -239,14 +235,15 @@
 
   function reconcileOptimisticNote(notesList, tempId, serverNote) {
     const list = Array.isArray(notesList) ? notesList.slice() : [];
-    if (!tempId || !serverNote || !serverNote.Note_ID) return { notes: list, localEdited: false, localTrashed: false, localPinnedChanged: false };
+    if (!tempId || !serverNote || !serverNote.Note_ID) return { notes: list, localEdited: false, localTrashed: false, localArchived: false, localPinnedChanged: false };
     const idx = list.findIndex((n) => n && n.Note_ID === tempId);
     if (idx === -1) {
-      return { notes: list, localEdited: false, localTrashed: false, localPinnedChanged: false };
+      return { notes: list, localEdited: false, localTrashed: false, localArchived: false, localPinnedChanged: false };
     }
     const localNote = list[idx];
     const localEdited = Boolean(localNote._localEdited);
     const localTrashed = localNote.Status === "Trashed";
+    const localArchived = localNote.Status === "Archived";
     const localPinned = isNotePinned(localNote);
     const serverPinned = isNotePinned(serverNote);
     const localPinnedChanged = Boolean(localNote._localPinDirty) && localPinned !== serverPinned;
@@ -258,9 +255,9 @@
       Content: localEdited ? localNote.Content : serverNote.Content,
       Color: localEdited ? localNote.Color : serverNote.Color,
       Background: localEdited ? (localNote.Background || "none") : (serverNote.Background || localNote.Background || "none"),
-      Status: localTrashed ? "Trashed" : serverNote.Status,
+      Status: localTrashed ? "Trashed" : localArchived ? "Archived" : serverNote.Status,
       Trashed_At: localTrashed ? localNote.Trashed_At : serverNote.Trashed_At,
-      Updated_At: localEdited || localTrashed ? localNote.Updated_At : serverNote.Updated_At,
+      Updated_At: localEdited || localTrashed || localArchived ? localNote.Updated_At : serverNote.Updated_At,
       Pinned: localNote._localPinDirty ? localPinned : (typeof serverNote.Pinned === "boolean" ? serverNote.Pinned : localPinned),
       Reminder_At: localNote._localReminderDirty ? normalizeReminderAt(localNote.Reminder_At) : normalizeReminderAt(serverNote.Reminder_At),
       Attachments: Array.isArray(serverNote.Attachments) && serverNote.Attachments.length > 0
@@ -276,6 +273,7 @@
       mergedNote: merged,
       localEdited: localEdited,
       localTrashed: localTrashed,
+      localArchived: localArchived,
       localPinnedChanged: localPinnedChanged,
       localReminderChanged: Boolean(localNote._localReminderDirty) && normalizeReminderAt(localNote.Reminder_At) !== normalizeReminderAt(serverNote.Reminder_At)
     };
