@@ -394,7 +394,7 @@ let isAuthLoading = true;
 let notes = [];
 let sharedWithMe = [];
 let ownedSharesMap = new Map();
-let activeTab = "notes"; // 'notes' | 'shared' | 'trash' | 'profile'
+let activeTab = "notes"; // 'notes' | 'shared' | 'archive' | 'trash' | 'profile'
 let selectedNoteIds = new Set();
 let selectionLongPressTimer = null;
 let selectionLongPressStart = null;
@@ -2587,7 +2587,7 @@ async function restoreSessionOnLoad() {
 
     if (result && result.authenticated && result.session) {
       const savedTab = safeStorage.get("sheetkeep_active_tab");
-      const validTab = savedTab === "trash" || savedTab === "profile" || savedTab === "shared" ? savedTab : "notes";
+      const validTab = savedTab === "trash" || savedTab === "profile" || savedTab === "shared" || savedTab === "archive" ? savedTab : "notes";
       enterWorkspace(result.session, 0, {
         skipPersist: false,
         initialTab: validTab
@@ -2613,6 +2613,7 @@ function setWorkspaceTab(tab) {
   if (session) safeStorage.set("sheetkeep_active_tab", tab);
   const isNotes = tab === "notes";
   const isShared = tab === "shared";
+  const isArchive = tab === "archive";
   const isTrash = tab === "trash";
   const isProfile = tab === "profile";
 
@@ -2642,11 +2643,13 @@ function setWorkspaceTab(tab) {
 
   const searchPlaceholder = isTrash
     ? "Search deleted notes..."
-    : isShared
-      ? "Search shared notes..."
-      : isProfile
-        ? "Search profile & settings..."
-        : "Search notes, titles, or categories...";
+    : isArchive
+      ? "Search archived notes..."
+      : isShared
+        ? "Search shared notes..."
+        : isProfile
+          ? "Search profile & settings..."
+          : "Search notes, titles, or categories...";
   const deskSearch = document.getElementById("search-input");
   const mobSearch = document.getElementById("mobile-search-input");
   if (deskSearch) deskSearch.placeholder = searchPlaceholder;
@@ -2656,23 +2659,35 @@ function setWorkspaceTab(tab) {
     setComposerExpanded(false);
   }
 
-  const headerNewBtn = document.getElementById("header-new-note-btn");
-  if (headerNewBtn) {
-    headerNewBtn.classList.add("hidden");
-    headerNewBtn.classList.remove("inline-flex");
-    headerNewBtn.classList.toggle("lg:inline-flex", !isTrash);
+  const deskNewFab = document.getElementById("desk-new-note-fab");
+  if (deskNewFab) {
+    deskNewFab.classList.add("hidden");
+    deskNewFab.classList.remove("inline-flex");
+    deskNewFab.classList.toggle("lg:inline-flex", !isTrash);
   }
 
   const deskActive = "bg-gradient-to-r from-[#4F46E5] to-[#7C3AED] text-white shadow-md shadow-indigo-500/20";
   const deskIdle = "text-slate-300 hover:bg-white/[0.05] hover:text-white";
   const deskNotes = document.getElementById("desk-nav-notes");
   const deskShared = document.getElementById("desk-nav-shared");
+  const deskArchive = document.getElementById("desk-nav-archive");
   const deskTrash = document.getElementById("desk-nav-trash");
   const deskProfile = document.getElementById("desk-nav-profile");
+  const deskActiveCount = document.getElementById("desk-active-count");
+  const deskSharedCount = document.getElementById("desk-shared-count");
+  const deskArchiveCount = document.getElementById("desk-archive-count");
+  const deskTrashCount = document.getElementById("desk-trash-count");
+  const countBadgeActive = "font-mono tabular-nums text-xs rounded-md bg-white/15 px-2 py-0.5 text-white";
+  const countBadgeIdle = "font-mono tabular-nums text-xs text-slate-400";
   if (deskNotes) deskNotes.className = "w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition-all whitespace-nowrap min-h-[42px] " + (isNotes ? deskActive : deskIdle);
   if (deskShared) deskShared.className = "w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition-all whitespace-nowrap min-h-[42px] " + (isShared ? deskActive : deskIdle);
+  if (deskArchive) deskArchive.className = "w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition-all whitespace-nowrap min-h-[42px] " + (isArchive ? deskActive : deskIdle);
   if (deskTrash) deskTrash.className = "w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition-all whitespace-nowrap min-h-[42px] " + (isTrash ? deskActive : deskIdle);
   if (deskProfile) deskProfile.className = "w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold transition-all whitespace-nowrap min-h-[42px] " + (isProfile ? deskActive : deskIdle);
+  if (deskActiveCount) deskActiveCount.className = isNotes ? countBadgeActive : countBadgeIdle;
+  if (deskSharedCount) deskSharedCount.className = isShared ? countBadgeActive : countBadgeIdle;
+  if (deskArchiveCount) deskArchiveCount.className = isArchive ? countBadgeActive : countBadgeIdle;
+  if (deskTrashCount) deskTrashCount.className = isTrash ? countBadgeActive : countBadgeIdle;
 
   syncMobileNavState();
 
@@ -2731,7 +2746,7 @@ function enterWorkspace(authData, purgedCount, options) {
   const opts = options || {};
   session = Object.assign({}, authData);
   const startTab =
-    opts.initialTab === "trash" || opts.initialTab === "profile" || opts.initialTab === "shared"
+    opts.initialTab === "trash" || opts.initialTab === "profile" || opts.initialTab === "shared" || opts.initialTab === "archive"
       ? opts.initialTab
       : "notes";
   activeTab = startTab;
@@ -2833,21 +2848,22 @@ async function logoutUser(options) {
   const pillOut = document.getElementById("header-loggedout-pill");
   const searchWrap = document.getElementById("header-search-wrap");
   const signedInActions = document.getElementById("header-signedin-actions");
-  const headerNewBtn = document.getElementById("header-new-note-btn");
+  const deskNewFab = document.getElementById("desk-new-note-fab");
   const mobileSearchBar = document.getElementById("mobile-search-bar");
   const appScreen = document.getElementById("app-screen");
   const sharedScreen = document.getElementById("shared-note-screen");
   const mobNav = document.getElementById("mobile-bottom-nav");
   const authScreen = document.getElementById("auth-screen");
 
+  closeMobCreateMenu();
   if (badgeOut) badgeOut.classList.remove("hidden");
   if (pillOut) pillOut.classList.remove("hidden");
   if (searchWrap) searchWrap.classList.remove("lg:flex");
   if (signedInActions) signedInActions.classList.add("hidden");
-  if (headerNewBtn) {
-    headerNewBtn.classList.add("hidden");
-    headerNewBtn.classList.remove("inline-flex");
-    headerNewBtn.classList.add("lg:inline-flex");
+  if (deskNewFab) {
+    deskNewFab.classList.add("hidden");
+    deskNewFab.classList.remove("inline-flex");
+    deskNewFab.classList.add("lg:inline-flex");
   }
   setComposerExpanded(false);
   if (mobileSearchBar) mobileSearchBar.classList.add("hidden");
@@ -3453,6 +3469,7 @@ function renderWorkspace() {
 
   const deskActiveEl = document.getElementById("desk-active-count");
   const deskSharedEl = document.getElementById("desk-shared-count");
+  const deskArchiveEl = document.getElementById("desk-archive-count");
   const deskTrashEl = document.getElementById("desk-trash-count");
   const mobActiveEl = document.getElementById("mob-active-count");
   const mobSharedEl = document.getElementById("mob-shared-count");
@@ -3468,6 +3485,7 @@ function renderWorkspace() {
 
   if (deskActiveEl) deskActiveEl.textContent = String(activeList.length);
   if (deskSharedEl) deskSharedEl.textContent = String(sharedWithMe.length);
+  if (deskArchiveEl) deskArchiveEl.textContent = String(archivedList.length);
   if (deskTrashEl) deskTrashEl.textContent = String(trashedList.length);
   if (mobActiveEl) mobActiveEl.textContent = String(activeList.length);
   if (mobSharedEl) mobSharedEl.textContent = String(sharedWithMe.length);
@@ -3499,6 +3517,7 @@ function renderWorkspace() {
   if (bannerEmptyBtn) bannerEmptyBtn.disabled = trashCount === 0;
 
   const isTrash = activeTab === "trash";
+  const isArchive = activeTab === "archive";
   const isShared = activeTab === "shared";
   const isNotes = activeTab === "notes";
   renderSidebarCategories(tagEntries, activeList.length, !isNotes);
@@ -3531,16 +3550,23 @@ function renderWorkspace() {
   const resetCatBtn = document.getElementById("reset-category-btn");
   const gridMatchWrap = document.getElementById("grid-tag-match-wrap");
   const activeChipsWrap = document.getElementById("active-tag-chips");
-  const showContext = isShared || (isNotes && hasTagFilter);
+  const showContext = isShared || isArchive || (isNotes && hasTagFilter);
   if (contextBar) contextBar.classList.toggle("hidden", !showContext);
   if (showContext) {
     const headingEl = document.getElementById("workspace-heading");
     const subEl = document.getElementById("workspace-subheading");
-    if (isShared) {
-      if (headingEl) headingEl.textContent = "Shared with Me";
-      if (subEl) subEl.textContent = "Notes shared with you by other NoteVault users";
+    if (isShared || isArchive) {
+      if (headingEl) headingEl.textContent = isArchive ? "Archive" : "Shared with Me";
+      if (subEl) {
+        subEl.textContent = isArchive
+          ? "Notes you archived from your workspace"
+          : "Notes shared with you by other NoteVault users";
+      }
       if (resetCatBtn) resetCatBtn.classList.add("hidden");
-      if (gridMatchWrap) gridMatchWrap.classList.add("hidden");
+      if (gridMatchWrap) {
+        gridMatchWrap.classList.add("hidden");
+        gridMatchWrap.classList.remove("inline-flex");
+      }
       if (activeChipsWrap) {
         activeChipsWrap.classList.add("hidden");
         if (activeChipsWrap.dataset.renderSig !== "") {
@@ -3556,7 +3582,11 @@ function renderWorkspace() {
       if (headingEl) headingEl.textContent = summary.heading;
       if (subEl) subEl.textContent = summary.subheading;
       if (resetCatBtn) resetCatBtn.classList.remove("hidden");
-      if (gridMatchWrap) gridMatchWrap.classList.toggle("hidden", selectedTags.length < 2);
+      if (gridMatchWrap) {
+        const showGridMatch = selectedTags.length >= 2;
+        gridMatchWrap.classList.toggle("hidden", !showGridMatch);
+        gridMatchWrap.classList.toggle("inline-flex", showGridMatch);
+      }
       if (activeChipsWrap) {
         const chipsSig = selectedTags.join("\x1f");
         if (activeChipsWrap.dataset.renderSig !== chipsSig) {
@@ -3583,7 +3613,10 @@ function renderWorkspace() {
       }
     }
   } else {
-    if (gridMatchWrap) gridMatchWrap.classList.add("hidden");
+    if (gridMatchWrap) {
+      gridMatchWrap.classList.add("hidden");
+      gridMatchWrap.classList.remove("inline-flex");
+    }
     if (activeChipsWrap) {
       activeChipsWrap.classList.add("hidden");
       if (activeChipsWrap.dataset.renderSig !== "") {
@@ -3828,6 +3861,158 @@ function renderWorkspace() {
         };
       });
       reconcileGridCards(grid, sharedEntries);
+    }
+    setupSortable(false);
+    return;
+  }
+
+  // Archive View (Desktop Sidebar -> Archive)
+  if (isArchive) {
+    const visibleArchived = archivedList
+      .filter((n) => {
+        if (!query) return true;
+        return (String(n.Title || "") + " " + String(n.Content || "") + " " + String(n.Category || ""))
+          .toLowerCase()
+          .includes(query);
+      })
+      .sort((a, b) => Number(a.Sort_Order || 0) - Number(b.Sort_Order || 0));
+
+    if (visibleArchived.length === 0) {
+      reconcileGridCards(grid, []);
+      emptyBox.classList.remove("hidden");
+      document.getElementById("empty-state-title").textContent = query
+        ? 'No archived notes match "' + query + '"'
+        : "No archived notes";
+      document.getElementById("empty-state-desc").textContent = query
+        ? "Try another keyword or clear your search filter."
+        : "Notes you archive from your workspace appear here so you can restore or delete them anytime.";
+    } else {
+      emptyBox.classList.add("hidden");
+      const archiveEntries = visibleArchived.map((note) => {
+        const col = getColorTheme(getColorObj(note.Color));
+        const cardMeta = getNoteMeta(note.Note_ID);
+        const cardBgKey = getNoteBackgroundKey(note, cardMeta);
+        const cardBgTheme =
+          cardBgKey !== "none" && window.SheetKeepThemes
+            ? window.SheetKeepThemes.getBackgroundTheme(cardBgKey)
+            : null;
+        const cardImgAtts = getMergedCardAttachments(note, cardMeta).filter((a) => {
+          if (!a) return false;
+          return getAttachmentMediaKind(a) !== "audio" && Boolean(getAttachmentPermanentSrc(a));
+        });
+        const cardThumbSrc = cardImgAtts.length > 0 ? getAttachmentPermanentSrc(cardImgAtts[0]) : "";
+        const sig = JSON.stringify([
+          "archive",
+          note.Note_ID || "",
+          note.Title || "",
+          note.Category || "",
+          note.Content || "",
+          note.Color || "",
+          cardBgKey,
+          note.Updated_At || "",
+          cardThumbSrc,
+          lightModeFlag
+        ]);
+        return {
+          key: "archive:" + String(note.Note_ID || ""),
+          sig,
+          build: () => {
+            const card = document.createElement("article");
+            card.dataset.noteId = note.Note_ID;
+            if (cardBgTheme && cardBgTheme.key !== "none" && cardBgTheme.url) {
+              const isLightCardBg = cardBgTheme.isLightSurface !== false;
+              card.dataset.cardBgSurface = isLightCardBg ? "light" : "dark";
+              card.style.backgroundColor = cardBgTheme.pageBg || col.bg;
+              card.style.backgroundImage = 'url("' + cardBgTheme.url + '")';
+              card.style.backgroundSize = "cover";
+              card.style.backgroundPosition = "center bottom";
+              card.style.backgroundRepeat = "no-repeat";
+              card.style.borderColor = cardBgTheme.borderColor || (isLightCardBg ? "rgba(15,23,42,0.16)" : "rgba(255,255,255,0.22)");
+            } else {
+              card.style.backgroundColor = col.bg;
+              card.style.backgroundImage = col.surface;
+              card.style.backgroundRepeat = "no-repeat";
+              card.style.borderColor = col.border;
+            }
+            card.className = "note-card rounded-2xl border flex flex-col justify-between overflow-hidden " +
+              (isLightMode() ? "shadow-sm shadow-slate-900/5" : "shadow-lg shadow-black/25");
+
+            const topBar = document.createElement("div");
+            topBar.setAttribute("aria-hidden", "true");
+            topBar.className = "h-[3px] w-full shrink-0";
+            topBar.style.backgroundColor = col.accent;
+            card.appendChild(topBar);
+
+            const inner = document.createElement("div");
+            inner.className = "p-3.5 sm:p-4 flex flex-col justify-between flex-1 min-h-0 overflow-hidden gap-3 cursor-pointer";
+            inner.addEventListener("click", (e) => {
+              if (e.target && e.target.closest("button, a, input, textarea, select")) return;
+              if (window.getSelection && String(window.getSelection()).trim().length > 0) return;
+              openEditModal(note, { mode: "edit" });
+            });
+
+            const top = document.createElement("div");
+            top.className = "min-h-0 flex-1 overflow-hidden";
+            const titleEl = document.createElement("h3");
+            titleEl.className = "note-card-title-clamp font-display text-[13px] sm:text-[15px] font-bold text-white break-words leading-snug";
+            titleEl.textContent = note.Title || "Untitled Note";
+            top.appendChild(titleEl);
+
+            if (cardThumbSrc) {
+              const thumbWrap = document.createElement("div");
+              thumbWrap.className = "mt-2 rounded-xl overflow-hidden border border-white/10 max-h-36 bg-black/20";
+              const thumbImg = document.createElement("img");
+              thumbImg.referrerPolicy = "no-referrer";
+              thumbImg.src = cardThumbSrc;
+              thumbImg.alt = cardImgAtts[0].name || "Attached image";
+              thumbImg.className = "w-full h-28 object-cover block";
+              thumbImg.onerror = () => { thumbWrap.remove(); };
+              thumbWrap.appendChild(thumbImg);
+              top.appendChild(thumbWrap);
+            }
+
+            if (note.Content) {
+              const bodyEl = document.createElement("div");
+              bodyEl.className =
+                "note-body-formatted note-card-body-clamp mt-2 text-xs sm:text-[13px] text-slate-300/90 whitespace-pre-wrap break-words leading-relaxed" +
+                (cardThumbSrc ? " has-thumb" : "");
+              renderFormattedContent(bodyEl, note.Content);
+              top.appendChild(bodyEl);
+            }
+
+            const actionsRow = document.createElement("div");
+            actionsRow.className = "shrink-0 grid grid-cols-2 gap-1.5 sm:gap-2 pt-2.5 border-t border-white/[0.07]";
+
+            const unarchiveBtn = document.createElement("button");
+            unarchiveBtn.type = "button";
+            unarchiveBtn.setAttribute("aria-label", "Unarchive " + (note.Title || "note"));
+            unarchiveBtn.className = "archive-unarchive-btn inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-400/25 bg-indigo-500/15 px-2.5 py-2 text-[11px] font-semibold text-indigo-300 hover:bg-indigo-500/25 transition-colors whitespace-nowrap min-h-[34px]";
+            unarchiveBtn.innerHTML = '<svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M12 17v-6"/><path d="m9 14 3-3 3 3"/></svg><span>Unarchive</span>';
+            unarchiveBtn.addEventListener("click", (e) => {
+              e.stopPropagation();
+              unarchiveNoteSnapshot([{ id: note.Note_ID, pinned: false }]);
+            });
+
+            const trashBtn = document.createElement("button");
+            trashBtn.type = "button";
+            trashBtn.setAttribute("aria-label", "Delete " + (note.Title || "note"));
+            trashBtn.className = "archive-trash-btn inline-flex items-center justify-center gap-1.5 rounded-xl border border-red-400/25 bg-red-500/15 px-2.5 py-2 text-[11px] font-semibold text-red-300 hover:bg-red-500/25 transition-colors whitespace-nowrap min-h-[34px]";
+            trashBtn.innerHTML = '<svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg><span>Delete</span>';
+            trashBtn.addEventListener("click", (e) => {
+              e.stopPropagation();
+              trashNote(note.Note_ID);
+            });
+
+            actionsRow.appendChild(unarchiveBtn);
+            actionsRow.appendChild(trashBtn);
+            inner.appendChild(top);
+            inner.appendChild(actionsRow);
+            card.appendChild(inner);
+            return card;
+          }
+        };
+      });
+      reconcileGridCards(grid, archiveEntries);
     }
     setupSortable(false);
     return;
@@ -5914,6 +6099,8 @@ document.getElementById("profile-logout-btn").addEventListener("click", () => lo
 document.getElementById("desk-nav-notes").addEventListener("click", () => setWorkspaceTab("notes"));
 const deskNavShared = document.getElementById("desk-nav-shared");
 if (deskNavShared) deskNavShared.addEventListener("click", () => setWorkspaceTab("shared"));
+const deskNavArchive = document.getElementById("desk-nav-archive");
+if (deskNavArchive) deskNavArchive.addEventListener("click", () => setWorkspaceTab("archive"));
 document.getElementById("desk-nav-trash").addEventListener("click", () => setWorkspaceTab("trash"));
 document.getElementById("desk-nav-profile").addEventListener("click", () => setWorkspaceTab("profile"));
 document.getElementById("sidebar-profile-card").addEventListener("click", () => setWorkspaceTab("profile"));
@@ -6137,9 +6324,9 @@ if (composerCancelBtn) {
     setComposerExpanded(false);
   });
 }
-const headerNewNoteBtn = document.getElementById("header-new-note-btn");
-if (headerNewNoteBtn) {
-  headerNewNoteBtn.addEventListener("click", openNewNoteComposer);
+const deskNewNoteFab = document.getElementById("desk-new-note-fab");
+if (deskNewNoteFab) {
+  deskNewNoteFab.addEventListener("click", openMobCreateMenu);
 }
 
 const composerPinBtn = document.getElementById("composer-pin-btn");
@@ -11135,7 +11322,7 @@ function renderSelectionUI() {
   const pinBtn = document.getElementById("sel-bar-pin-btn");
   const selected = getSelectedActiveNotes();
   const count = selected.length;
-  const active = count > 0 && activeTab !== "trash" && activeTab !== "profile" && activeTab !== "shared";
+  const active = count > 0 && activeTab !== "trash" && activeTab !== "profile" && activeTab !== "shared" && activeTab !== "archive";
 
   if (bar) {
     bar.classList.toggle("hidden", !active);

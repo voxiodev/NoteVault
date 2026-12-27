@@ -3597,3 +3597,57 @@ html.light-mode .mob-create-close-fab:hover {
     transform: scale(1) rotate(0deg);
   }
 }
+
+/* ===== Desktop Bottom-Right Floating + New Note Button ===== */
+.desk-new-note-fab {
+  position: fixed;
+  right: 24px;
+  bottom: 28px;
+  z-index: 35;
+  width: 60px;
+  height: 60px;
+  border-radius: 9999px;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #5e5ce6 0%, #7c5cff 100%);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 12px 28px -4px rgba(94, 92, 230, 0.55), 0 4px 12px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.16s ease, filter 0.16s ease, box-shadow 0.16s ease;
+}
+
+.desk-new-note-fab:hover {
+  transform: scale(1.06);
+  filter: brightness(1.08);
+  box-shadow: 0 16px 32px -4px rgba(94, 92, 230, 0.65), 0 6px 16px rgba(0, 0, 0, 0.4);
+}
+
+.desk-new-note-fab:active {
+  transform: scale(0.94);
+}
+
+html.light-mode .desk-new-note-fab {
+  background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.35);
+  box-shadow: 0 12px 26px -4px rgba(79, 70, 229, 0.48), 0 4px 12px rgba(15, 23, 42, 0.18);
+}
+
+html.light-mode .desk-new-note-fab:hover {
+  box-shadow: 0 16px 30px -4px rgba(79, 70, 229, 0.58), 0 6px 16px rgba(15, 23, 42, 0.22);
+}
+
+body.note-selection-active .desk-new-note-fab {
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.85);
+}
+
+@media (min-width: 1024px) {
+  .mob-create-overlay {
+    padding-right: 24px;
+    padding-bottom: 28px;
+  }
+}

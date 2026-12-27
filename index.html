@@ -45,9 +45,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/tailwind.css?v=126" />
+  <link rel="stylesheet" href="./css/tailwind.css?v=128" />
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=126" />
+  <link rel="stylesheet" href="./css/style.css?v=128" />
   <!-- OneSignal Web Push Notifications (v16 SDK) -->
   <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
   <script>
@@ -199,14 +199,6 @@
           </svg>
           <span class="hidden sm:inline">Install App</span>
           <span class="hidden min-[440px]:inline sm:hidden">Install</span>
-        </button>
-
-        <!-- Primary + New Note Button (Desktop header; mobile uses bottom navigation bar) -->
-        <button id="header-new-note-btn" type="button" aria-label="New Note" class="hidden lg:inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] px-3.5 py-1.5 text-[11.5px] font-semibold text-white hover:brightness-110 shadow-md shadow-[#5E5CE6]/30 transition-all whitespace-nowrap shrink-0 min-h-[34px]">
-          <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M5 12h14"/><path d="M12 5v14"/>
-          </svg>
-          <span>New Note</span>
         </button>
 
         <!-- Desktop Sign Out Icon Button -->
@@ -849,6 +841,14 @@
               <span id="desk-shared-count" class="font-mono tabular-nums text-xs text-slate-400">0</span>
             </button>
 
+            <button type="button" id="desk-nav-archive" class="w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition-all whitespace-nowrap min-h-[42px] text-slate-300 hover:bg-white/[0.05] hover:text-white">
+              <span class="flex items-center gap-2.5">
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg>
+                <span>Archive</span>
+              </span>
+              <span id="desk-archive-count" class="font-mono tabular-nums text-xs text-slate-400">0</span>
+            </button>
+
             <button type="button" id="desk-nav-trash" class="w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition-all whitespace-nowrap min-h-[42px] text-slate-300 hover:bg-white/[0.05] hover:text-white">
               <span class="flex items-center gap-2.5">
                 <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
@@ -902,7 +902,7 @@
               <p id="workspace-subheading" class="text-xs text-slate-400 mt-0.5"></p>
             </div>
             <div class="flex items-center gap-2 shrink-0">
-              <div id="grid-tag-match-wrap" class="hidden inline-flex rounded-lg bg-[#0D121D] border border-white/[0.09] p-0.5 gap-0.5" role="group" aria-label="Tag match mode">
+              <div id="grid-tag-match-wrap" class="hidden rounded-lg bg-[#0D121D] border border-white/[0.09] p-0.5 gap-0.5" role="group" aria-label="Tag match mode">
                 <button type="button" id="grid-match-any" data-match="any" aria-pressed="true" class="tag-match-btn rounded-md px-2.5 py-1 text-[11px] font-semibold text-slate-400 hover:text-white transition-colors whitespace-nowrap">Any</button>
                 <button type="button" id="grid-match-all" data-match="all" aria-pressed="false" class="tag-match-btn rounded-md px-2.5 py-1 text-[11px] font-semibold text-slate-400 hover:text-white transition-colors whitespace-nowrap">All</button>
               </div>
@@ -1264,7 +1264,7 @@
                 </span>
               </button>
 
-              <button type="button" id="profile-archive-btn" data-profile-panel="profile-archive-panel" class="profile-menu-row w-full flex items-center justify-between gap-3 py-3.5 text-left transition-colors min-h-[48px]">
+              <button type="button" id="profile-archive-btn" data-profile-panel="profile-archive-panel" class="profile-menu-row w-full flex lg:hidden items-center justify-between gap-3 py-3.5 text-left transition-colors min-h-[48px]">
                 <span class="flex items-center gap-3 min-w-0">
                   <svg class="h-[18px] w-[18px] shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <rect width="20" height="5" x="2" y="3" rx="1"/>
@@ -1536,6 +1536,14 @@
         </section>
       </div>
     </main>
+
+    <!-- Desktop Bottom-Right Floating + New Note Icon Button -->
+    <button type="button" id="desk-new-note-fab" aria-label="New Note" title="New Note" class="desk-new-note-fab hidden lg:inline-flex">
+      <svg class="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M5 12h14"/>
+        <path d="M12 5v14"/>
+      </svg>
+    </button>
   </div>
 
   <!-- Mobile Floating Bottom Dock (Only when signed in) -->
@@ -1568,8 +1576,8 @@
     </button>
   </nav>
 
-  <!-- Mobile Speed-Dial Create Menu Overlay -->
-  <div id="mob-create-menu-modal" class="hidden lg:hidden fixed inset-0 z-50 mob-create-overlay flex flex-col items-end justify-end" role="dialog" aria-modal="true" aria-label="Create new note">
+  <!-- Speed-Dial Create Menu Overlay (Desktop Bottom-Right FAB & Mobile Dock) -->
+  <div id="mob-create-menu-modal" class="hidden fixed inset-0 z-50 mob-create-overlay flex flex-col items-end justify-end" role="dialog" aria-modal="true" aria-label="Create new note">
     <div id="mob-create-menu-stack" class="flex flex-col items-end gap-3 mb-[18px]" role="menu">
       <button type="button" id="mob-create-image-btn" data-create-mode="image" role="menuitem" class="mob-create-pill" style="--stagger:4">
         <svg class="mob-create-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -2439,12 +2447,12 @@
   <!-- Top-Right Floating Notification Center -->
   <div id="notification-center" aria-label="Notifications" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-[70] flex flex-col items-end gap-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:max-w-[360px] pointer-events-none"></div>
 
-  <script src="./js/auth-session.js?v=126"></script>
-  <script src="./js/pwa.js?v=126"></script>
-  <script src="./js/workspace-utils.js?v=126"></script>
-  <script src="./js/note-backgrounds.js?v=126"></script>
-  <script type="module" src="./js/drive-upload.js?v=126"></script>
-  <script src="./js/script.js?v=126"></script>
+  <script src="./js/auth-session.js?v=128"></script>
+  <script src="./js/pwa.js?v=128"></script>
+  <script src="./js/workspace-utils.js?v=128"></script>
+  <script src="./js/note-backgrounds.js?v=128"></script>
+  <script type="module" src="./js/drive-upload.js?v=128"></script>
+  <script src="./js/script.js?v=128"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {
