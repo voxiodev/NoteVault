@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v128";
+const CACHE_VERSION = "v129";
 const SHELL_CACHE = `sheetkeep-shell-${CACHE_VERSION}`;
 const STATIC_CACHE = `sheetkeep-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `sheetkeep-runtime-${CACHE_VERSION}`;
@@ -8,14 +8,14 @@ const RELATIVE_SHELL_ASSETS = [
   "./",
   "./index.html",
   "./manifest.json",
-  "./css/tailwind.css?v=128",
-  "./css/style.css?v=128",
-  "./js/auth-session.js?v=128",
-  "./js/pwa.js?v=128",
-  "./js/workspace-utils.js?v=128",
-  "./js/note-backgrounds.js?v=128",
-  "./js/drive-upload.js?v=128",
-  "./js/script.js?v=128",
+  "./css/tailwind.css?v=129",
+  "./css/style.css?v=129",
+  "./js/auth-session.js?v=129",
+  "./js/pwa.js?v=129",
+  "./js/workspace-utils.js?v=129",
+  "./js/note-backgrounds.js?v=129",
+  "./js/drive-upload.js?v=129",
+  "./js/script.js?v=129",
   "./apple-touch-icon.png",
   "./icons/notevault-icon.svg",
   "./icons/icon-192.png",

@@ -6093,7 +6093,6 @@ if (resetNewFormEl) {
   });
 }
 
-document.getElementById("header-logout-btn").addEventListener("click", () => logoutUser({ explicit: true }));
 document.getElementById("profile-logout-btn").addEventListener("click", () => logoutUser({ explicit: true }));
 
 document.getElementById("desk-nav-notes").addEventListener("click", () => setWorkspaceTab("notes"));

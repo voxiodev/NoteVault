@@ -1390,12 +1390,6 @@ html.light-mode #profile-logout-btn:hover {
   box-shadow: 0 8px 18px -6px rgba(220, 38, 38, 0.4) !important;
 }
 
-html.light-mode #header-logout-btn:hover {
-  background-color: #f1f5f9 !important;
-  border-color: #94a3b8 !important;
-  color: #0f172a !important;
-}
-
 html.light-mode .bg-emerald-500\/10,
 html.light-mode .bg-emerald-500\/15 {
   background-color: #ecfdf5 !important;
