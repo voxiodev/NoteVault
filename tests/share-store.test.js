@@ -143,3 +143,45 @@ test("collaborator sharing enforces role permissions, blocks self-invite, and pe
     if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
   }
 });
+
+test("share store shares only title and body without labels, even for legacy disk records", () => {
+  const tmpFile = path.join(os.tmpdir(), `sheetkeep-shares-nolabel-${Date.now()}.json`);
+  try {
+    const store = createShareStore({ filePath: tmpFile });
+    const pub = store.updateShareSettings(owner, "NOTE_PRIV", {
+      publicEnabled: true,
+      publicPermission: "edit",
+      note: sampleNote
+    });
+    assert.equal("Category" in pub.data.note, false);
+
+    const read = store.getPublicShare(pub.data.publicToken);
+    assert.equal("Category" in read.note, false);
+    assert.equal(read.note.Title, "Q4 Architecture Plan");
+    assert.equal(read.note.Content, "Ship sharing and offline sync.");
+
+    const edited = store.editPublicShare(
+      pub.data.publicToken,
+      { Title: "Updated Title", Content: "Updated Body", Category: "Hijacked" },
+      "Guest"
+    );
+    assert.equal("Category" in edited.data.note, false);
+
+    const collab = store.addOrUpdateCollaborator(owner, "NOTE_PRIV", "priya@sheetkeep.io", "edit", sampleNote);
+    assert.equal("Category" in collab.data.note, false);
+    const sharedList = store.listSharedWithUser("priya@sheetkeep.io");
+    assert.equal("Category" in sharedList[0].note, false);
+
+    // Inject legacy Category into persisted JSON and verify reload omits it
+    const disk = JSON.parse(fs.readFileSync(tmpFile, "utf8"));
+    const firstKey = Object.keys(disk)[0];
+    disk[firstKey].note.Category = "SecretLabel";
+    fs.writeFileSync(tmpFile, JSON.stringify(disk), "utf8");
+
+    const reloaded = createShareStore({ filePath: tmpFile });
+    assert.equal("Category" in reloaded.getPublicShare(pub.data.publicToken).note, false);
+    assert.equal("Category" in reloaded.listSharedWithUser("priya@sheetkeep.io")[0].note, false);
+  } finally {
+    if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+  }
+});

@@ -74,8 +74,16 @@ body,
   max-height: none;
 }
 
+#notes-grid .note-card.note-card-expanded .note-card-title-clamp {
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: visible;
+}
+
 .note-card-expand-btn {
-  color: #a5b4fc;
+  color: #c7d2fe;
+  background-color: rgba(99, 102, 241, 0.14);
+  border: 1px solid rgba(129, 140, 248, 0.25);
 }
 
 .note-card-expand-btn.hidden {
@@ -83,8 +91,8 @@ body,
 }
 
 .note-card-expand-btn:hover {
-  background-color: rgba(99, 102, 241, 0.18);
-  color: #e0e7ff;
+  background-color: rgba(99, 102, 241, 0.26);
+  color: #eef2ff;
 }
 
 .note-card-expand-btn svg {
@@ -97,10 +105,12 @@ body,
 
 html.light-mode .note-card-expand-btn {
   color: #4338ca;
+  background-color: rgba(79, 70, 229, 0.08);
+  border-color: rgba(79, 70, 229, 0.2);
 }
 
 html.light-mode .note-card-expand-btn:hover {
-  background-color: rgba(79, 70, 229, 0.1);
+  background-color: rgba(79, 70, 229, 0.15);
   color: #312e81;
 }
 
@@ -1976,12 +1986,14 @@ html.light-mode .note-card[data-card-bg-surface="light"] .pinned-kicker {
 
 .note-card[data-card-bg-surface="light"] .note-card-expand-btn,
 html.light-mode .note-card[data-card-bg-surface="light"] .note-card-expand-btn {
-  color: #3730a3 !important;
+  color: #312e81 !important;
+  background-color: rgba(255, 255, 255, 0.72) !important;
+  border-color: rgba(55, 48, 163, 0.22) !important;
 }
 
 .note-card[data-card-bg-surface="light"] .note-card-expand-btn:hover,
 html.light-mode .note-card[data-card-bg-surface="light"] .note-card-expand-btn:hover {
-  background-color: rgba(15, 23, 42, 0.08) !important;
+  background-color: rgba(255, 255, 255, 0.92) !important;
 }
 
 .note-card[data-card-bg-surface="dark"] .note-card-title-clamp,
@@ -2011,12 +2023,14 @@ html.light-mode .note-card[data-card-bg-surface="dark"] .note-shared-indicator:h
 
 .note-card[data-card-bg-surface="dark"] .note-card-expand-btn,
 html.light-mode .note-card[data-card-bg-surface="dark"] .note-card-expand-btn {
-  color: #e0e7ff !important;
+  color: #f8fafc !important;
+  background-color: rgba(15, 23, 42, 0.42) !important;
+  border-color: rgba(255, 255, 255, 0.26) !important;
 }
 
 .note-card[data-card-bg-surface="dark"] .note-card-expand-btn:hover,
 html.light-mode .note-card[data-card-bg-surface="dark"] .note-card-expand-btn:hover {
-  background-color: rgba(255, 255, 255, 0.16) !important;
+  background-color: rgba(15, 23, 42, 0.62) !important;
 }
 
 .note-card[data-card-bg-surface="dark"] .note-card-foot,

@@ -4013,11 +4013,20 @@ function getCollaboratorsForNote_(ss, noteId, ownerId) {
   return list;
 }
 
+function toSharedNotePayload_(noteObj) {
+  if (!noteObj) return null;
+  return {
+    Title: cleanSheetText_(noteObj.Title, "Untitled Note"),
+    Content: cleanSheetText_(noteObj.Content, ""),
+    Color: normalizeColor_(noteObj.Color),
+    Updated_At: cleanSheetText_(noteObj.Updated_At, "")
+  };
+}
+
 function buildShareNoteSnapshotFromRow_(rowData, sh) {
   return {
     Title: cleanSheetText_(rowData[sh.Note_Title], "Untitled Note"),
     Content: cleanSheetText_(rowData[sh.Note_Content], ""),
-    Category: cleanSheetText_(rowData[sh.Note_Category], "General"),
     Color: normalizeColor_(rowData[sh.Note_Color]),
     Updated_At: cleanSheetText_(rowData[sh.Note_Updated_At], "")
   };
@@ -4031,7 +4040,7 @@ function formatShareRecord_(ss, rowData, sh, liveNoteMatch, collaborators) {
   var publicToken = publicEnabled ? cleanSheetText_(rowData[sh.Public_Token], "").trim() : "";
   var versionNum = parseInt(rowData[sh.Version], 10);
   var noteObj = liveNoteMatch && liveNoteMatch.note
-    ? liveNoteMatch.note
+    ? toSharedNotePayload_(liveNoteMatch.note)
     : buildShareNoteSnapshotFromRow_(rowData, sh);
 
   return {
@@ -4061,7 +4070,7 @@ function syncShareNoteSnapshot_(ss, noteId, ownerId, noteObj, istNow) {
     sSheet.getRange(rIdx, sh.Note_Title + 1).setNumberFormat("@").setValue(noteObj.Title || "Untitled Note");
   }
   if (sh.Note_Category !== undefined) {
-    sSheet.getRange(rIdx, sh.Note_Category + 1).setNumberFormat("@").setValue(noteObj.Category || "General");
+    sSheet.getRange(rIdx, sh.Note_Category + 1).setNumberFormat("@").setValue(SCHEMA_CONFIG.DEFAULT_VALUE);
   }
   if (sh.Note_Content !== undefined) {
     sSheet.getRange(rIdx, sh.Note_Content + 1).setNumberFormat("@").setValue(noteObj.Content || SCHEMA_CONFIG.DEFAULT_VALUE);
@@ -4153,10 +4162,9 @@ function upsertShareRowForNote_(ss, auth, noteId, params, options) {
   }
 
   var noteObj = liveNoteMatch && liveNoteMatch.note
-    ? liveNoteMatch.note
+    ? toSharedNotePayload_(liveNoteMatch.note)
     : {
         Title: String(params.title || "").trim() || "Untitled Note",
-        Category: String(params.category || "").trim() || "General",
         Content: String(params.content || "").trim(),
         Color: normalizeColor_(params.color),
         Updated_At: String(params.updatedAt || "").trim() || getISTNow_()
@@ -4192,7 +4200,7 @@ function upsertShareRowForNote_(ss, auth, noteId, params, options) {
       Public_Permission: initPerm,
       Public_Token: initToken || SCHEMA_CONFIG.DEFAULT_VALUE,
       Note_Title: noteObj.Title,
-      Note_Category: noteObj.Category,
+      Note_Category: SCHEMA_CONFIG.DEFAULT_VALUE,
       Note_Content: noteObj.Content || SCHEMA_CONFIG.DEFAULT_VALUE,
       Note_Color: noteObj.Color,
       Note_Updated_At: noteObj.Updated_At || istNow,
@@ -4241,7 +4249,7 @@ function upsertShareRowForNote_(ss, auth, noteId, params, options) {
     Public_Permission: nextPerm,
     Public_Token: nextToken || SCHEMA_CONFIG.DEFAULT_VALUE,
     Note_Title: noteObj.Title,
-    Note_Category: noteObj.Category,
+    Note_Category: SCHEMA_CONFIG.DEFAULT_VALUE,
     Note_Content: noteObj.Content || SCHEMA_CONFIG.DEFAULT_VALUE,
     Note_Color: noteObj.Color,
     Note_Updated_At: noteObj.Updated_At || istNow,
@@ -4294,7 +4302,7 @@ function handleGetPublicShare_(params) {
         }
 
         var noteObj = liveMatch && liveMatch.note
-          ? liveMatch.note
+          ? toSharedNotePayload_(liveMatch.note)
           : buildShareNoteSnapshotFromRow_(data[r], sh);
 
         var versionNum = parseInt(data[r][sh.Version], 10);
@@ -4479,7 +4487,7 @@ function handleListShares_(params) {
       if (!liveInfo && !shareInfo) continue;
 
       var noteObj = liveInfo && liveInfo.note
-        ? liveInfo.note
+        ? toSharedNotePayload_(liveInfo.note)
         : buildShareNoteSnapshotFromRow_(shareInfo.rowData, sh);
 
       var sVer = shareInfo ? parseInt(shareInfo.rowData[sh.Version], 10) : 1;
@@ -4730,7 +4738,7 @@ function handleRemoveCollaborator_(params) {
   if (!shareMatch) {
     return jsonResponse_({
       success: true,
-      data: buildEmptyShareRecord_(userId, ownerName, ownerEmail, noteId, liveMatch ? liveMatch.note : null, "view", remainingCollabs)
+      data: buildEmptyShareRecord_(userId, ownerName, ownerEmail, noteId, liveMatch ? toSharedNotePayload_(liveMatch.note) : null, "view", remainingCollabs)
     });
   }
 
@@ -4740,7 +4748,7 @@ function handleRemoveCollaborator_(params) {
     deleteShareRowsOnly_(ss, noteId, userId);
     return jsonResponse_({
       success: true,
-      data: buildEmptyShareRecord_(userId, ownerName, ownerEmail, noteId, liveMatch ? liveMatch.note : null, prevPerm, remainingCollabs)
+      data: buildEmptyShareRecord_(userId, ownerName, ownerEmail, noteId, liveMatch ? toSharedNotePayload_(liveMatch.note) : null, prevPerm, remainingCollabs)
     });
   }
 
@@ -4758,7 +4766,6 @@ function handleEditPublicShare_(params) {
   }
 
   var title = String(params.title || "").trim();
-  var category = String(params.category || "").trim() || "General";
   var content = String(params.content || "").trim();
   if (!title && !content) {
     return jsonResponse_({ success: false, message: "Note must have a title or content." });
@@ -4793,7 +4800,6 @@ function handleEditPublicShare_(params) {
     if (liveMatch) {
       var nh = liveMatch.headerMap;
       liveMatch.sheet.getRange(liveMatch.rowIndex, nh.Title + 1).setNumberFormat("@").setValue(finalTitle);
-      liveMatch.sheet.getRange(liveMatch.rowIndex, nh.Category + 1).setNumberFormat("@").setValue(category);
       liveMatch.sheet.getRange(liveMatch.rowIndex, nh.Content + 1).setNumberFormat("@").setValue(content || SCHEMA_CONFIG.DEFAULT_VALUE);
       liveMatch.sheet.getRange(liveMatch.rowIndex, nh.Updated_At + 1).setNumberFormat("@").setValue(istNow);
     }
@@ -4802,7 +4808,7 @@ function handleEditPublicShare_(params) {
     var nextVer = (isNaN(curVer) || curVer < 1 ? 1 : curVer) + 1;
     var sRowIdx = r + 1;
     shareSheet.getRange(sRowIdx, sh.Note_Title + 1).setNumberFormat("@").setValue(finalTitle);
-    shareSheet.getRange(sRowIdx, sh.Note_Category + 1).setNumberFormat("@").setValue(category);
+    shareSheet.getRange(sRowIdx, sh.Note_Category + 1).setNumberFormat("@").setValue(SCHEMA_CONFIG.DEFAULT_VALUE);
     shareSheet.getRange(sRowIdx, sh.Note_Content + 1).setNumberFormat("@").setValue(content || SCHEMA_CONFIG.DEFAULT_VALUE);
     shareSheet.getRange(sRowIdx, sh.Note_Updated_At + 1).setNumberFormat("@").setValue(istNow);
     shareSheet.getRange(sRowIdx, sh.Version + 1).setNumberFormat("@").setValue(String(nextVer));
@@ -4819,7 +4825,6 @@ function handleEditPublicShare_(params) {
         note: {
           Title: finalTitle,
           Content: content,
-          Category: category,
           Color: nextColor,
           Updated_At: istNow
         },
@@ -4848,7 +4853,6 @@ function handleEditCollaboratorNote_(params) {
   }
 
   var title = String(params.title || "").trim();
-  var category = String(params.category || "").trim() || "General";
   var content = String(params.content || "").trim();
   if (!title && !content) {
     return jsonResponse_({ success: false, message: "Note must have a title or content." });
@@ -4899,7 +4903,6 @@ function handleEditCollaboratorNote_(params) {
   if (liveMatch) {
     var nh = liveMatch.headerMap;
     liveMatch.sheet.getRange(liveMatch.rowIndex, nh.Title + 1).setNumberFormat("@").setValue(finalTitle);
-    liveMatch.sheet.getRange(liveMatch.rowIndex, nh.Category + 1).setNumberFormat("@").setValue(category);
     liveMatch.sheet.getRange(liveMatch.rowIndex, nh.Content + 1).setNumberFormat("@").setValue(content || SCHEMA_CONFIG.DEFAULT_VALUE);
     liveMatch.sheet.getRange(liveMatch.rowIndex, nh.Updated_At + 1).setNumberFormat("@").setValue(istNow);
   }
@@ -4914,7 +4917,7 @@ function handleEditCollaboratorNote_(params) {
     nextVer = (isNaN(curVer) || curVer < 1 ? 1 : curVer) + 1;
     if (!liveMatch) nextColor = normalizeColor_(shareMatch.rowData[sh.Note_Color]);
     sSheet.getRange(sRowIdx, sh.Note_Title + 1).setNumberFormat("@").setValue(finalTitle);
-    sSheet.getRange(sRowIdx, sh.Note_Category + 1).setNumberFormat("@").setValue(category);
+    sSheet.getRange(sRowIdx, sh.Note_Category + 1).setNumberFormat("@").setValue(SCHEMA_CONFIG.DEFAULT_VALUE);
     sSheet.getRange(sRowIdx, sh.Note_Content + 1).setNumberFormat("@").setValue(content || SCHEMA_CONFIG.DEFAULT_VALUE);
     sSheet.getRange(sRowIdx, sh.Note_Updated_At + 1).setNumberFormat("@").setValue(istNow);
     sSheet.getRange(sRowIdx, sh.Version + 1).setNumberFormat("@").setValue(String(nextVer));
@@ -4932,7 +4935,6 @@ function handleEditCollaboratorNote_(params) {
       note: {
         Title: finalTitle,
         Content: content,
-        Category: category,
         Color: nextColor,
         Updated_At: istNow
       },

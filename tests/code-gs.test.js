@@ -2578,6 +2578,131 @@ test("Code.gs resolves collaborator usernames/@usernames, rejects self-invites a
   assert.equal(gas.ss.getSheetByName("Shared_Notes").getDataRange().getValues().length, 1);
 });
 
+test("Code.gs shares only title and body without labels and preserves owner's private Category on edits", () => {
+  const gas = createGasSandbox();
+  gas.sandbox.ensureSchema_();
+
+  const owner = gas.callPost({
+    action: "signup",
+    fullName: "Neha Owner",
+    email: "neha.owner@example.com",
+    username: "neha_owner",
+    password: "Password1!",
+    pin: "1111"
+  }).data;
+
+  const friend = gas.callPost({
+    action: "signup",
+    fullName: "Ravi Friend",
+    email: "ravi.friend@example.com",
+    username: "ravi_friend",
+    password: "Password1!",
+    pin: "2222"
+  }).data;
+
+  const noteId = gas.callPost({
+    action: "add",
+    userId: owner.userId,
+    sessionToken: owner.sessionToken,
+    title: "Trip Itinerary",
+    category: "SecretTrip,PrivateLabel",
+    content: "Day 1: Arrive"
+  }).data.Note_ID;
+
+  // Enable public editor link
+  const pubRes = gas.callPost({
+    action: "update_share",
+    userId: owner.userId,
+    sessionToken: owner.sessionToken,
+    noteId,
+    publicEnabled: "true",
+    publicPermission: "edit",
+    publicToken: "nolabel_public_token_1234567890",
+    category: "SecretTrip,PrivateLabel"
+  });
+  assert.equal(pubRes.success, true);
+  assert.equal("Category" in pubRes.data.note, false);
+
+  // Verify Shared_Notes.Note_Category is NOT storing owner's label
+  const shareSheet = gas.ss.getSheetByName("Shared_Notes");
+  const sh = gas.sandbox.getHeaderMap_(shareSheet);
+  const shareRows = shareSheet.getDataRange().getValues();
+  assert.equal(shareRows.length, 2);
+  assert.equal(shareRows[1][sh.Note_Category], gas.sandbox.SCHEMA_CONFIG.DEFAULT_VALUE);
+
+  // Public GET omits Category
+  const pubGet = gas.callGet({
+    action: "get_public_share",
+    token: "nolabel_public_token_1234567890"
+  });
+  assert.equal(pubGet.success, true);
+  assert.equal("Category" in pubGet.data.note, false);
+  assert.equal(pubGet.data.note.Title, "Trip Itinerary");
+  assert.equal(pubGet.data.note.Content, "Day 1: Arrive");
+
+  // Public EDIT ignores any category parameter and preserves owner's Notes_Data.Category
+  const pubEdit = gas.callPost({
+    action: "edit_public_share",
+    token: "nolabel_public_token_1234567890",
+    title: "Trip Itinerary v2",
+    category: "OverwrittenByGuest",
+    content: "Day 1: Arrive\nDay 2: Beach"
+  });
+  assert.equal(pubEdit.success, true);
+  assert.equal("Category" in pubEdit.data.note, false);
+  assert.equal(
+    shareSheet.getDataRange().getValues()[1][sh.Note_Category],
+    gas.sandbox.SCHEMA_CONFIG.DEFAULT_VALUE
+  );
+
+  // Collaborator invite + list_shares omits Category
+  const collabAdd = gas.callPost({
+    action: "add_collaborator",
+    userId: owner.userId,
+    sessionToken: owner.sessionToken,
+    noteId,
+    email: "ravi.friend@example.com",
+    permission: "edit",
+    category: "SecretTrip,PrivateLabel"
+  });
+  assert.equal(collabAdd.success, true);
+  assert.equal("Category" in collabAdd.data.note, false);
+
+  const friendList = gas.callGet({
+    action: "list_shares",
+    userId: friend.userId,
+    sessionToken: friend.sessionToken
+  });
+  assert.equal(friendList.success, true);
+  assert.equal(friendList.data.sharedWithMe.length, 1);
+  assert.equal("Category" in friendList.data.sharedWithMe[0].note, false);
+
+  // Collaborator EDIT ignores category and preserves owner's private label
+  const collabEdit = gas.callPost({
+    action: "edit_collaborator_note",
+    userId: friend.userId,
+    sessionToken: friend.sessionToken,
+    ownerId: owner.userId,
+    noteId,
+    title: "Trip Itinerary v3",
+    category: "OverwrittenByCollab",
+    content: "Day 1: Arrive\nDay 2: Explore"
+  });
+  assert.equal(collabEdit.success, true);
+  assert.equal("Category" in collabEdit.data.note, false);
+
+  // Owner's private Category in Notes_Data is completely untouched
+  const ownerFetch = gas.callGet({
+    action: "fetch",
+    userId: owner.userId,
+    sessionToken: owner.sessionToken
+  });
+  assert.equal(ownerFetch.success, true);
+  assert.equal(ownerFetch.data[0].Title, "Trip Itinerary v3");
+  assert.equal(ownerFetch.data[0].Content, "Day 1: Arrive\nDay 2: Explore");
+  assert.equal(ownerFetch.data[0].Category, "SecretTrip,PrivateLabel");
+});
+
 
 
 
