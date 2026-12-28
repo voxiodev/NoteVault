@@ -50,7 +50,11 @@ const {
   shouldRequireProfileEmailOtp,
   isCompleteSixDigitOtp,
   matchesSignedInIdentifier,
-  getNoteShareSummary
+  getNoteShareSummary,
+  computeAvatarCoverScale,
+  clampAvatarCropOffset,
+  computeAvatarCropSourceRect,
+  computeAvatarPinchZoom
 } = require("../js/workspace-utils.js");
 
 test("formatStorageBytes formats bytes, KB, and MB cleanly", () => {
@@ -1028,6 +1032,43 @@ test("getNoteShareSummary flags a note as shared when either collaborator or pub
   assert.equal(both.isShared, true);
   assert.equal(both.collaboratorCount, 2);
   assert.match(both.label, /2 collaborators.*public link/i);
+});
+
+test("avatar crop geometry helpers cover frame, clamp pan edges, map 1:1 source rect, and clamp pinch zoom", () => {
+  // Landscape 1600x800 in 240px circle => scale = 240/800 = 0.3
+  const landscapeScale = computeAvatarCoverScale(1600, 800, 240);
+  assert.ok(Math.abs(landscapeScale - 0.3) < 1e-6);
+
+  // At base cover scale, vertical pan is clamped to 0 while horizontal pan allows +/-120px
+  const clampedLand = clampAvatarCropOffset(500, 40, 1600, 800, landscapeScale, 240);
+  assert.ok(Math.abs(clampedLand.x - 120) < 1e-6);
+  assert.ok(Math.abs(clampedLand.y - 0) < 1e-6);
+
+  // Centered source rect is the middle 800x800 square
+  const centerRect = computeAvatarCropSourceRect(1600, 800, landscapeScale, 0, 0, 240);
+  assert.ok(Math.abs(centerRect.sx - 400) < 1e-6);
+  assert.ok(Math.abs(centerRect.sy - 0) < 1e-6);
+  assert.ok(Math.abs(centerRect.sw - 800) < 1e-6);
+  assert.ok(Math.abs(centerRect.sh - 800) < 1e-6);
+
+  // Dragging right (positive offsetX) shifts the visible crop toward the left edge (sx = 0)
+  const leftRect = computeAvatarCropSourceRect(1600, 800, landscapeScale, 999, 0, 240);
+  assert.ok(Math.abs(leftRect.sx - 0) < 1e-6);
+  assert.ok(Math.abs(leftRect.sw - 800) < 1e-6);
+
+  // Portrait 600x1200 zoomed 2x in 300px frame => cover scale 0.5, zoomed scale 1.0
+  const portBase = computeAvatarCoverScale(600, 1200, 300);
+  assert.ok(Math.abs(portBase - 0.5) < 1e-6);
+  const portRect = computeAvatarCropSourceRect(600, 1200, portBase * 2, 0, -450, 300);
+  assert.ok(Math.abs(portRect.sw - 300) < 1e-6);
+  assert.ok(Math.abs(portRect.sh - 300) < 1e-6);
+  assert.ok(Math.abs(portRect.sy - 900) < 1e-6); // dragged up shows bottom of photo
+
+  // Pinch zoom clamps safely to [1, 3]
+  assert.ok(Math.abs(computeAvatarPinchZoom(1.2, 100, 150, 1, 3) - 1.8) < 1e-6);
+  assert.equal(computeAvatarPinchZoom(2.5, 100, 250, 1, 3), 3);
+  assert.equal(computeAvatarPinchZoom(1.1, 100, 40, 1, 3), 1);
+  assert.equal(computeAvatarPinchZoom(1.5, 0, 100, 1, 3), 1.5);
 });
 
 

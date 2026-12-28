@@ -1548,6 +1548,68 @@
     };
   }
 
+  function computeAvatarCoverScale(imgWidth, imgHeight, frameSize) {
+    const w = Number(imgWidth);
+    const h = Number(imgHeight);
+    const frame = Number(frameSize);
+    if (!Number.isFinite(w) || !Number.isFinite(h) || !Number.isFinite(frame) || w <= 0 || h <= 0 || frame <= 0) {
+      return 1;
+    }
+    return frame / Math.min(w, h);
+  }
+
+  function clampAvatarCropOffset(offsetX, offsetY, imgWidth, imgHeight, scale, frameSize) {
+    const w = Number(imgWidth);
+    const h = Number(imgHeight);
+    const s = Number(scale);
+    const frame = Number(frameSize);
+    const rawX = Number(offsetX) || 0;
+    const rawY = Number(offsetY) || 0;
+    if (!Number.isFinite(w) || !Number.isFinite(h) || !Number.isFinite(s) || !Number.isFinite(frame) || s <= 0) {
+      return { x: 0, y: 0 };
+    }
+    const maxX = Math.max(0, (w * s - frame) / 2);
+    const maxY = Math.max(0, (h * s - frame) / 2);
+    return {
+      x: Math.max(-maxX, Math.min(maxX, rawX)),
+      y: Math.max(-maxY, Math.min(maxY, rawY))
+    };
+  }
+
+  function computeAvatarCropSourceRect(imgWidth, imgHeight, scale, offsetX, offsetY, frameSize) {
+    const w = Number(imgWidth);
+    const h = Number(imgHeight);
+    const s = Number(scale);
+    const frame = Number(frameSize);
+    if (!Number.isFinite(w) || !Number.isFinite(h) || !Number.isFinite(s) || !Number.isFinite(frame) || w <= 0 || h <= 0 || s <= 0 || frame <= 0) {
+      return { sx: 0, sy: 0, sw: Math.max(0, w || 0), sh: Math.max(0, h || 0) };
+    }
+    const clamped = clampAvatarCropOffset(offsetX, offsetY, w, h, s, frame);
+    const side = Math.min(w, h, frame / s);
+    const cx = w / 2 - clamped.x / s;
+    const cy = h / 2 - clamped.y / s;
+    const sx = Math.max(0, Math.min(w - side, cx - side / 2));
+    const sy = Math.max(0, Math.min(h - side, cy - side / 2));
+    return {
+      sx: sx,
+      sy: sy,
+      sw: side,
+      sh: side
+    };
+  }
+
+  function computeAvatarPinchZoom(currentZoom, prevDist, nextDist, minZoom, maxZoom) {
+    const cur = Number(currentZoom) || 1;
+    const p = Number(prevDist);
+    const n = Number(nextDist);
+    const lo = Number.isFinite(Number(minZoom)) ? Number(minZoom) : 1;
+    const hi = Number.isFinite(Number(maxZoom)) ? Number(maxZoom) : 3;
+    if (!Number.isFinite(p) || !Number.isFinite(n) || p <= 0 || n <= 0) {
+      return Math.max(lo, Math.min(hi, cur));
+    }
+    return Math.max(lo, Math.min(hi, cur * (n / p)));
+  }
+
   return {
     DEFAULT_STORAGE_QUOTA_BYTES: DEFAULT_STORAGE_QUOTA_BYTES,
     TRASH_RETENTION_DAYS: TRASH_RETENTION_DAYS,
@@ -1624,6 +1686,10 @@
     shouldRequireProfileEmailOtp: shouldRequireProfileEmailOtp,
     isCompleteSixDigitOtp: isCompleteSixDigitOtp,
     matchesSignedInIdentifier: matchesSignedInIdentifier,
-    getNoteShareSummary: getNoteShareSummary
+    getNoteShareSummary: getNoteShareSummary,
+    computeAvatarCoverScale: computeAvatarCoverScale,
+    clampAvatarCropOffset: clampAvatarCropOffset,
+    computeAvatarCropSourceRect: computeAvatarCropSourceRect,
+    computeAvatarPinchZoom: computeAvatarPinchZoom
   };
 });

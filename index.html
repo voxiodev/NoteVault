@@ -15,7 +15,7 @@
   <meta name="apple-mobile-web-app-title" content="NoteVault" />
   <meta name="format-detection" content="telephone=no" />
   <meta name="msapplication-TileColor" content="#0B0F17" />
-  <link rel="manifest" href="./manifest.json?v=140" />
+  <link rel="manifest" href="./manifest.json?v=142" />
   <link rel="icon" type="image/svg+xml" href="./icons/notevault-icon.svg?v=124" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=124" />
   <link rel="icon" type="image/png" sizes="512x512" href="./icons/icon-512.png?v=124" />
@@ -46,9 +46,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/tailwind.css?v=140" />
+  <link rel="stylesheet" href="./css/tailwind.css?v=142" />
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=141" />
+  <link rel="stylesheet" href="./css/style.css?v=142" />
   <!-- OneSignal Web Push Notifications (v16 SDK) -->
   <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
   <script>
@@ -2480,6 +2480,60 @@
     </div>
   </div>
 
+  <!-- Adjust Profile Picture Circular Crop Modal -->
+  <div id="avatar-crop-modal" class="hidden fixed inset-0 z-[68] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4" role="dialog" aria-modal="true" aria-labelledby="avatar-crop-title">
+    <div id="avatar-crop-panel" class="avatar-crop-panel w-full max-w-[390px] rounded-[24px] border border-white/[0.1] bg-[#151B2B] text-slate-100 shadow-2xl overflow-hidden flex flex-col">
+      <!-- Header -->
+      <div class="flex items-center justify-between gap-3 px-5 py-4 border-b border-white/[0.08]">
+        <h2 id="avatar-crop-title" class="font-display text-[17px] font-bold tracking-[-0.01em] text-slate-100">Adjust Profile Picture</h2>
+        <button type="button" id="avatar-crop-close-btn" aria-label="Close crop dialog" title="Close" class="avatar-crop-icon-btn h-9 w-9 rounded-full flex items-center justify-center text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-40 transition-colors shrink-0">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Body -->
+      <div class="px-5 pt-4 pb-5 space-y-4">
+        <div id="avatar-crop-stage" class="avatar-crop-stage relative w-full aspect-square rounded-2xl bg-[#090D16] overflow-hidden select-none touch-none cursor-grab active:cursor-grabbing">
+          <img id="avatar-crop-img" src="" alt="Profile picture crop preview" draggable="false" class="avatar-crop-img pointer-events-none select-none max-w-none max-h-none" />
+          <div class="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden="true">
+            <div id="avatar-crop-circle" class="avatar-crop-circle"></div>
+          </div>
+        </div>
+
+        <p class="avatar-crop-hint text-center text-[12px] text-slate-400">Drag to reposition · Pinch or slide to zoom</p>
+
+        <!-- Zoom Controls -->
+        <div class="flex items-center gap-3 px-1">
+          <button type="button" id="avatar-crop-zoom-out" aria-label="Zoom out" title="Zoom out" class="avatar-crop-zoom-btn h-9 w-9 rounded-full flex items-center justify-center text-slate-200 hover:bg-white/10 disabled:opacity-40 transition-colors shrink-0">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+              <path d="M5 12h14" />
+            </svg>
+          </button>
+          <input id="avatar-crop-zoom-slider" type="range" min="1" max="3" step="0.01" value="1" aria-label="Zoom level" class="avatar-crop-slider flex-1 min-w-0 cursor-pointer" />
+          <button type="button" id="avatar-crop-zoom-in" aria-label="Zoom in" title="Zoom in" class="avatar-crop-zoom-btn h-9 w-9 rounded-full flex items-center justify-center text-slate-200 hover:bg-white/10 disabled:opacity-40 transition-colors shrink-0">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+              <path d="M12 5v14" />
+              <path d="M5 12h14" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Footer Actions -->
+      <div class="avatar-crop-footer flex items-center justify-end gap-2.5 px-5 py-3.5 border-t border-white/[0.08]">
+        <button type="button" id="avatar-crop-cancel-btn" class="avatar-crop-cancel-btn rounded-xl border border-white/[0.12] px-4 py-2.5 text-sm font-semibold text-slate-200 hover:bg-white/[0.06] disabled:opacity-45 transition-colors min-h-[42px]">
+          Cancel
+        </button>
+        <button type="button" id="avatar-crop-save-btn" class="rounded-xl bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:brightness-110 disabled:opacity-55 transition-all min-h-[42px]">
+          Save Photo
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Selection Color / Background Bottom Sheet -->
   <div id="note-selection-color-sheet" class="hidden fixed inset-0 z-[64] flex items-end justify-center bg-black/45 transition-opacity" role="dialog" aria-modal="true" aria-label="Note color and background">
     <div id="note-selection-color-panel" class="sel-color-sheet-panel w-full sm:max-w-[500px] rounded-t-[26px] bg-[#151B2B] text-slate-100 shadow-2xl px-4 sm:px-5 pt-2.5 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
@@ -2501,12 +2555,12 @@
   <!-- Top-Right Floating Notification Center -->
   <div id="notification-center" aria-label="Notifications" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-[70] flex flex-col items-end gap-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:max-w-[360px] pointer-events-none"></div>
 
-  <script src="./js/auth-session.js?v=140"></script>
-  <script src="./js/pwa.js?v=140"></script>
-  <script src="./js/workspace-utils.js?v=140"></script>
-  <script src="./js/note-backgrounds.js?v=140"></script>
-  <script type="module" src="./js/drive-upload.js?v=140"></script>
-  <script src="./js/script.js?v=140"></script>
+  <script src="./js/auth-session.js?v=142"></script>
+  <script src="./js/pwa.js?v=142"></script>
+  <script src="./js/workspace-utils.js?v=142"></script>
+  <script src="./js/note-backgrounds.js?v=142"></script>
+  <script type="module" src="./js/drive-upload.js?v=142"></script>
+  <script src="./js/script.js?v=142"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {

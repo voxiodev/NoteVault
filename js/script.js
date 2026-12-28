@@ -9737,17 +9737,282 @@ function closeProfileAvatarSheet() {
   if (profileAvatarSheet) profileAvatarSheet.classList.add("hidden");
 }
 
-async function handleAvatarFileSelected(file) {
-  if (!session || !file) return;
-  if (!file.type || !file.type.startsWith("image/")) {
-    notify("error", "Invalid Image", "Please select a valid image file.");
+const avatarCropModal = document.getElementById("avatar-crop-modal");
+const avatarCropStage = document.getElementById("avatar-crop-stage");
+const avatarCropCircle = document.getElementById("avatar-crop-circle");
+const avatarCropImg = document.getElementById("avatar-crop-img");
+const avatarCropCloseBtn = document.getElementById("avatar-crop-close-btn");
+const avatarCropCancelBtn = document.getElementById("avatar-crop-cancel-btn");
+const avatarCropSaveBtn = document.getElementById("avatar-crop-save-btn");
+const avatarCropZoomSlider = document.getElementById("avatar-crop-zoom-slider");
+const avatarCropZoomOutBtn = document.getElementById("avatar-crop-zoom-out");
+const avatarCropZoomInBtn = document.getElementById("avatar-crop-zoom-in");
+
+const AVATAR_CROP_OUTPUT_SIZE = 300;
+const AVATAR_CROP_MIN_ZOOM = 1;
+const AVATAR_CROP_MAX_ZOOM = 3;
+
+const avatarCropState = {
+  objectUrl: "",
+  fileName: "profile-photo.jpg",
+  naturalWidth: 0,
+  naturalHeight: 0,
+  frameSize: 260,
+  baseScale: 1,
+  zoom: 1,
+  offsetX: 0,
+  offsetY: 0,
+  uploading: false,
+  pointers: new Map(),
+  lastPanPoint: null,
+  lastPinchDist: 0
+};
+
+function getAvatarCropFrameSize() {
+  if (avatarCropCircle) {
+    const rect = avatarCropCircle.getBoundingClientRect();
+    if (rect && rect.width > 20) return rect.width;
+  }
+  if (avatarCropStage) {
+    const rect = avatarCropStage.getBoundingClientRect();
+    if (rect && rect.width > 20) return rect.width * 0.84;
+  }
+  return 260;
+}
+
+function getAvatarCropHelpers() {
+  const utils = window.SheetKeepUtils || {};
+  return {
+    coverScale:
+      typeof utils.computeAvatarCoverScale === "function"
+        ? utils.computeAvatarCoverScale
+        : (w, h, f) => f / Math.max(1, Math.min(w, h)),
+    clampOffset:
+      typeof utils.clampAvatarCropOffset === "function"
+        ? utils.clampAvatarCropOffset
+        : (x, y, w, h, s, f) => {
+            const mx = Math.max(0, (w * s - f) / 2);
+            const my = Math.max(0, (h * s - f) / 2);
+            return { x: Math.max(-mx, Math.min(mx, x)), y: Math.max(-my, Math.min(my, y)) };
+          },
+    sourceRect:
+      typeof utils.computeAvatarCropSourceRect === "function"
+        ? utils.computeAvatarCropSourceRect
+        : (w, h, s, x, y, f) => {
+            const side = Math.min(w, h, f / Math.max(0.0001, s));
+            const cx = w / 2 - x / s;
+            const cy = h / 2 - y / s;
+            return {
+              sx: Math.max(0, Math.min(w - side, cx - side / 2)),
+              sy: Math.max(0, Math.min(h - side, cy - side / 2)),
+              sw: side,
+              sh: side
+            };
+          },
+    pinchZoom:
+      typeof utils.computeAvatarPinchZoom === "function"
+        ? utils.computeAvatarPinchZoom
+        : (cur, p, n, lo, hi) => Math.max(lo, Math.min(hi, p > 0 ? cur * (n / p) : cur))
+  };
+}
+
+function updateAvatarCropTransform() {
+  if (!avatarCropImg || !avatarCropState.naturalWidth || !avatarCropState.naturalHeight) return;
+  const helpers = getAvatarCropHelpers();
+  avatarCropState.frameSize = getAvatarCropFrameSize();
+  avatarCropState.baseScale = helpers.coverScale(
+    avatarCropState.naturalWidth,
+    avatarCropState.naturalHeight,
+    avatarCropState.frameSize
+  );
+  const scale = avatarCropState.baseScale * avatarCropState.zoom;
+  const clamped = helpers.clampOffset(
+    avatarCropState.offsetX,
+    avatarCropState.offsetY,
+    avatarCropState.naturalWidth,
+    avatarCropState.naturalHeight,
+    scale,
+    avatarCropState.frameSize
+  );
+  avatarCropState.offsetX = clamped.x;
+  avatarCropState.offsetY = clamped.y;
+
+  avatarCropImg.style.width = avatarCropState.naturalWidth + "px";
+  avatarCropImg.style.height = avatarCropState.naturalHeight + "px";
+  avatarCropImg.style.transform =
+    "translate(-50%, -50%) translate3d(" +
+    clamped.x.toFixed(2) +
+    "px, " +
+    clamped.y.toFixed(2) +
+    "px, 0) scale(" +
+    scale.toFixed(5) +
+    ")";
+
+  if (avatarCropZoomSlider) {
+    avatarCropZoomSlider.value = String(avatarCropState.zoom.toFixed(2));
+  }
+  if (avatarCropZoomOutBtn) {
+    avatarCropZoomOutBtn.disabled = avatarCropState.uploading || avatarCropState.zoom <= AVATAR_CROP_MIN_ZOOM + 0.005;
+  }
+  if (avatarCropZoomInBtn) {
+    avatarCropZoomInBtn.disabled = avatarCropState.uploading || avatarCropState.zoom >= AVATAR_CROP_MAX_ZOOM - 0.005;
+  }
+}
+
+function setAvatarCropZoom(nextZoom) {
+  const clampedZoom = Math.max(AVATAR_CROP_MIN_ZOOM, Math.min(AVATAR_CROP_MAX_ZOOM, Number(nextZoom) || 1));
+  avatarCropState.zoom = clampedZoom;
+  updateAvatarCropTransform();
+}
+
+function setAvatarCropBusy(busy) {
+  avatarCropState.uploading = Boolean(busy);
+  if (avatarCropSaveBtn) {
+    avatarCropSaveBtn.disabled = avatarCropState.uploading;
+    avatarCropSaveBtn.textContent = avatarCropState.uploading ? "Saving..." : "Save Photo";
+  }
+  if (avatarCropCancelBtn) avatarCropCancelBtn.disabled = avatarCropState.uploading;
+  if (avatarCropCloseBtn) avatarCropCloseBtn.disabled = avatarCropState.uploading;
+  if (avatarCropZoomSlider) avatarCropZoomSlider.disabled = avatarCropState.uploading;
+  if (avatarCropZoomOutBtn) {
+    avatarCropZoomOutBtn.disabled = avatarCropState.uploading || avatarCropState.zoom <= AVATAR_CROP_MIN_ZOOM + 0.005;
+  }
+  if (avatarCropZoomInBtn) {
+    avatarCropZoomInBtn.disabled = avatarCropState.uploading || avatarCropState.zoom >= AVATAR_CROP_MAX_ZOOM - 0.005;
+  }
+}
+
+function closeAvatarCropModal(force) {
+  if (avatarCropState.uploading && !force) return;
+  if (avatarCropModal) avatarCropModal.classList.add("hidden");
+  avatarCropState.pointers.clear();
+  avatarCropState.lastPanPoint = null;
+  avatarCropState.lastPinchDist = 0;
+  if (avatarCropImg) {
+    avatarCropImg.removeAttribute("src");
+    avatarCropImg.style.transform = "";
+  }
+  if (avatarCropState.objectUrl) {
+    try { URL.revokeObjectURL(avatarCropState.objectUrl); } catch (_) {}
+    avatarCropState.objectUrl = "";
+  }
+  avatarCropState.naturalWidth = 0;
+  avatarCropState.naturalHeight = 0;
+  avatarCropState.zoom = 1;
+  avatarCropState.offsetX = 0;
+  avatarCropState.offsetY = 0;
+  setAvatarCropBusy(false);
+}
+
+function openAvatarCropModal(file) {
+  if (!avatarCropModal || !avatarCropImg || !file) return;
+  closeAvatarCropModal(true);
+
+  const rawName = String(file.name || "profile-photo").replace(/\.[^.]+$/, "");
+  avatarCropState.fileName = (rawName || "profile-photo") + ".jpg";
+  avatarCropState.zoom = 1;
+  avatarCropState.offsetX = 0;
+  avatarCropState.offsetY = 0;
+
+  let nextUrl = "";
+  try {
+    nextUrl = URL.createObjectURL(file);
+  } catch (err) {
+    notify("error", "Invalid Image", "Unable to open the selected image.");
     return;
   }
+  avatarCropState.objectUrl = nextUrl;
+
+  avatarCropImg.onload = () => {
+    if (avatarCropState.objectUrl !== nextUrl) return;
+    avatarCropState.naturalWidth = avatarCropImg.naturalWidth || 0;
+    avatarCropState.naturalHeight = avatarCropImg.naturalHeight || 0;
+    if (!avatarCropState.naturalWidth || !avatarCropState.naturalHeight) {
+      closeAvatarCropModal(true);
+      notify("error", "Invalid Image", "Please select a valid image file.");
+      return;
+    }
+    avatarCropModal.classList.remove("hidden");
+    setAvatarCropBusy(false);
+    updateAvatarCropTransform();
+    if (typeof window.requestAnimationFrame === "function") {
+      window.requestAnimationFrame(updateAvatarCropTransform);
+    }
+    if (avatarCropCloseBtn) {
+      try { avatarCropCloseBtn.focus(); } catch (_) {}
+    }
+  };
+
+  avatarCropImg.onerror = () => {
+    if (avatarCropState.objectUrl !== nextUrl) return;
+    closeAvatarCropModal(true);
+    notify("error", "Invalid Image", "Could not load that image. Please try another photo.");
+  };
+
+  avatarCropImg.src = nextUrl;
+}
+
+function buildCroppedAvatarPayload() {
+  if (!avatarCropImg || !avatarCropState.naturalWidth || !avatarCropState.naturalHeight) {
+    throw new Error("Image is not ready yet.");
+  }
+  const helpers = getAvatarCropHelpers();
+  const frameSize = getAvatarCropFrameSize();
+  const baseScale = helpers.coverScale(avatarCropState.naturalWidth, avatarCropState.naturalHeight, frameSize);
+  const scale = baseScale * avatarCropState.zoom;
+  const rect = helpers.sourceRect(
+    avatarCropState.naturalWidth,
+    avatarCropState.naturalHeight,
+    scale,
+    avatarCropState.offsetX,
+    avatarCropState.offsetY,
+    frameSize
+  );
+
+  const canvas = document.createElement("canvas");
+  canvas.width = AVATAR_CROP_OUTPUT_SIZE;
+  canvas.height = AVATAR_CROP_OUTPUT_SIZE;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Unable to crop image on this browser.");
+
+  ctx.fillStyle = isLightMode() ? "#FFFFFF" : "#151B2B";
+  ctx.fillRect(0, 0, AVATAR_CROP_OUTPUT_SIZE, AVATAR_CROP_OUTPUT_SIZE);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(
+    avatarCropImg,
+    rect.sx,
+    rect.sy,
+    rect.sw,
+    rect.sh,
+    0,
+    0,
+    AVATAR_CROP_OUTPUT_SIZE,
+    AVATAR_CROP_OUTPUT_SIZE
+  );
+
+  const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
+  return {
+    dataUrl,
+    name: avatarCropState.fileName || "profile-photo.jpg",
+    width: AVATAR_CROP_OUTPUT_SIZE,
+    height: AVATAR_CROP_OUTPUT_SIZE,
+    mimeType: "image/jpeg"
+  };
+}
+
+async function saveCroppedAvatar() {
+  if (!session || avatarCropState.uploading) return;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    notify("error", "You're Offline", "Reconnect to the internet to save your profile photo.");
+    return;
+  }
+  setAvatarCropBusy(true);
   if (profileAvatarBtn) profileAvatarBtn.disabled = true;
   notify("info", "Uploading...", "Updating your profile photo.", 2500);
   try {
-    const compressed = await compressImageToJpegBase64(file, 1000, 0.75);
-    const uploaded = await uploadCompressedImageToBackend(compressed, "avatar");
+    const cropped = buildCroppedAvatarPayload();
+    const uploaded = await uploadCompressedImageToBackend(cropped, "avatar");
     const avatarUrl = uploaded.avatarUrl || uploaded.url;
     session.avatarUrl = avatarUrl;
     persistLocalSession(Object.assign({}, session, { theme: currentTheme }));
@@ -9757,13 +10022,142 @@ async function handleAvatarFileSelected(file) {
     delete nextPrefs.avatarDataUrl;
     saveProfilePrefs(session.userId, nextPrefs);
     syncProfileIdentityUI();
+    closeAvatarCropModal(true);
     notify("success", "Saved successfully!", "Your profile photo has been updated.");
   } catch (err) {
     console.error("[AvatarUpload] Failed to upload avatar:", err);
+    setAvatarCropBusy(false);
     notify("error", "Upload Failed", (err && err.message) || "Something went wrong. Please try again.");
   } finally {
     if (profileAvatarBtn) profileAvatarBtn.disabled = false;
   }
+}
+
+function getPointerDistance(p1, p2) {
+  return Math.hypot(p2.x - p1.x, p2.y - p1.y);
+}
+
+if (avatarCropStage) {
+  avatarCropStage.addEventListener("pointerdown", (e) => {
+    if (avatarCropState.uploading) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    try { avatarCropStage.setPointerCapture(e.pointerId); } catch (_) {}
+    avatarCropState.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (avatarCropState.pointers.size === 1) {
+      avatarCropState.lastPanPoint = { x: e.clientX, y: e.clientY };
+      avatarCropState.lastPinchDist = 0;
+    } else if (avatarCropState.pointers.size === 2) {
+      const pts = Array.from(avatarCropState.pointers.values());
+      avatarCropState.lastPinchDist = getPointerDistance(pts[0], pts[1]);
+      avatarCropState.lastPanPoint = null;
+    }
+  });
+
+  avatarCropStage.addEventListener("pointermove", (e) => {
+    if (!avatarCropState.pointers.has(e.pointerId) || avatarCropState.uploading) return;
+    avatarCropState.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (avatarCropState.pointers.size === 2) {
+      const pts = Array.from(avatarCropState.pointers.values());
+      const dist = getPointerDistance(pts[0], pts[1]);
+      if (avatarCropState.lastPinchDist > 0 && dist > 0) {
+        const helpers = getAvatarCropHelpers();
+        avatarCropState.zoom = helpers.pinchZoom(
+          avatarCropState.zoom,
+          avatarCropState.lastPinchDist,
+          dist,
+          AVATAR_CROP_MIN_ZOOM,
+          AVATAR_CROP_MAX_ZOOM
+        );
+        updateAvatarCropTransform();
+      }
+      avatarCropState.lastPinchDist = dist;
+    } else if (avatarCropState.pointers.size === 1 && avatarCropState.lastPanPoint) {
+      const dx = e.clientX - avatarCropState.lastPanPoint.x;
+      const dy = e.clientY - avatarCropState.lastPanPoint.y;
+      avatarCropState.offsetX += dx;
+      avatarCropState.offsetY += dy;
+      avatarCropState.lastPanPoint = { x: e.clientX, y: e.clientY };
+      updateAvatarCropTransform();
+    }
+  });
+
+  const endCropPointer = (e) => {
+    avatarCropState.pointers.delete(e.pointerId);
+    if (avatarCropState.pointers.size === 1) {
+      const remaining = Array.from(avatarCropState.pointers.values())[0];
+      avatarCropState.lastPanPoint = { x: remaining.x, y: remaining.y };
+      avatarCropState.lastPinchDist = 0;
+    } else if (avatarCropState.pointers.size === 0) {
+      avatarCropState.lastPanPoint = null;
+      avatarCropState.lastPinchDist = 0;
+    }
+  };
+  avatarCropStage.addEventListener("pointerup", endCropPointer);
+  avatarCropStage.addEventListener("pointercancel", endCropPointer);
+
+  avatarCropStage.addEventListener("wheel", (e) => {
+    if (avatarCropState.uploading) return;
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 0.12 : -0.12;
+    setAvatarCropZoom(avatarCropState.zoom + delta);
+  }, { passive: false });
+
+  avatarCropStage.addEventListener("dblclick", () => {
+    if (avatarCropState.uploading) return;
+    setAvatarCropZoom(avatarCropState.zoom > 1.25 ? 1 : 1.75);
+  });
+}
+
+if (avatarCropZoomSlider) {
+  avatarCropZoomSlider.addEventListener("input", () => {
+    if (avatarCropState.uploading) return;
+    setAvatarCropZoom(avatarCropZoomSlider.value);
+  });
+}
+if (avatarCropZoomOutBtn) {
+  avatarCropZoomOutBtn.addEventListener("click", () => {
+    if (avatarCropState.uploading) return;
+    setAvatarCropZoom(avatarCropState.zoom - 0.15);
+  });
+}
+if (avatarCropZoomInBtn) {
+  avatarCropZoomInBtn.addEventListener("click", () => {
+    if (avatarCropState.uploading) return;
+    setAvatarCropZoom(avatarCropState.zoom + 0.15);
+  });
+}
+if (avatarCropCloseBtn) {
+  avatarCropCloseBtn.addEventListener("click", () => closeAvatarCropModal(false));
+}
+if (avatarCropCancelBtn) {
+  avatarCropCancelBtn.addEventListener("click", () => closeAvatarCropModal(false));
+}
+if (avatarCropSaveBtn) {
+  avatarCropSaveBtn.addEventListener("click", saveCroppedAvatar);
+}
+if (avatarCropModal) {
+  avatarCropModal.addEventListener("click", (e) => {
+    if (e.target === avatarCropModal) closeAvatarCropModal(false);
+  });
+}
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && avatarCropModal && !avatarCropModal.classList.contains("hidden")) {
+    closeAvatarCropModal(false);
+  }
+});
+window.addEventListener("resize", () => {
+  if (avatarCropModal && !avatarCropModal.classList.contains("hidden")) {
+    updateAvatarCropTransform();
+  }
+});
+
+function handleAvatarFileSelected(file) {
+  if (!session || !file) return;
+  if (!file.type || !file.type.startsWith("image/")) {
+    notify("error", "Invalid Image", "Please select a valid image file.");
+    return;
+  }
+  openAvatarCropModal(file);
 }
 
 async function handleRemoveProfileAvatar() {
