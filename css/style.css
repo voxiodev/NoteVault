@@ -2170,6 +2170,14 @@ html.light-mode #delete-note-modal {
   background-color: rgba(15, 23, 42, 0.45) !important;
 }
 
+#share-collab-email.is-invalid {
+  border-color: #f43f5e !important;
+}
+
+html.light-mode #share-collab-error {
+  color: #be123c !important;
+}
+
 html.light-mode #profile-delete-account-section {
   border-color: transparent !important;
   background-color: transparent !important;

@@ -4889,6 +4889,24 @@ function renderShareModalState() {
   }
 }
 
+function setShareCollabError(message) {
+  const errEl = document.getElementById("share-collab-error");
+  const emailInp = document.getElementById("share-collab-email");
+  const msg = String(message || "").trim();
+  if (errEl) {
+    errEl.textContent = msg;
+    errEl.classList.toggle("hidden", !msg);
+  }
+  if (emailInp) {
+    emailInp.classList.toggle("is-invalid", Boolean(msg));
+    if (msg) {
+      emailInp.setAttribute("aria-invalid", "true");
+    } else {
+      emailInp.removeAttribute("aria-invalid");
+    }
+  }
+}
+
 async function openShareModal(note) {
   if (!session || !note) return;
   const resolvedId = await resolveServerNoteId(note.Note_ID);
@@ -4910,6 +4928,7 @@ async function openShareModal(note) {
   if (emailInp) emailInp.value = "";
   if (roleSel) roleSel.value = "view";
   if (copyLbl) copyLbl.textContent = "Copy link";
+  setShareCollabError("");
 
   renderShareModalState();
   const modal = document.getElementById("share-modal");
@@ -4925,7 +4944,12 @@ async function openShareModal(note) {
     });
     if (res && res.success && res.data && shareModalNote && shareModalNote.Note_ID === activeNote.Note_ID) {
       shareModalData = res.data;
-      ownedSharesMap.set(activeNote.Note_ID, res.data);
+      const hasCollabs = Array.isArray(res.data.collaborators) && res.data.collaborators.length > 0;
+      if (res.data.publicEnabled || hasCollabs) {
+        ownedSharesMap.set(activeNote.Note_ID, res.data);
+      } else {
+        ownedSharesMap.delete(activeNote.Note_ID);
+      }
       renderShareModalState();
     }
   } catch (e) {
@@ -4936,6 +4960,7 @@ async function openShareModal(note) {
 function closeShareModal() {
   const modal = document.getElementById("share-modal");
   if (modal) modal.classList.add("hidden");
+  setShareCollabError("");
   shareModalNote = null;
   shareModalData = null;
   if (shareCopyResetTimer) {
@@ -10722,6 +10747,13 @@ if (shareCopyTextBtn) {
   });
 }
 
+const shareCollabEmailInput = document.getElementById("share-collab-email");
+if (shareCollabEmailInput) {
+  shareCollabEmailInput.addEventListener("input", () => {
+    setShareCollabError("");
+  });
+}
+
 const shareCollabForm = document.getElementById("share-collab-form");
 if (shareCollabForm) {
   shareCollabForm.addEventListener("submit", async (e) => {
@@ -10730,12 +10762,50 @@ if (shareCollabForm) {
     const emailInp = document.getElementById("share-collab-email");
     const roleSel = document.getElementById("share-collab-role");
     const btn = document.getElementById("share-collab-invite-btn");
-    const email = emailInp ? emailInp.value.trim() : "";
+    const rawValue = emailInp ? String(emailInp.value || "").trim() : "";
+    const cleaned = rawValue.replace(/^@+/, "").trim().toLowerCase();
     const permission = roleSel ? roleSel.value : "view";
-    if (!email || email.length < 3) {
-      notify("error", "Invalid Recipient", "Enter a valid email address or username.");
+
+    const showCollabValidationError = (title, message) => {
+      setShareCollabError(message);
+      if (emailInp) emailInp.focus();
+      notify("error", title, message);
+    };
+
+    if (!cleaned) {
+      showCollabValidationError("Invalid Recipient", "Enter a user email address or username.");
       return;
     }
+    if (/\s/.test(cleaned)) {
+      showCollabValidationError("Invalid Recipient", "Email or username cannot contain spaces.");
+      return;
+    }
+    const isEmailFormat = cleaned.includes("@");
+    const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleaned);
+    const validUsername = /^[a-z0-9._-]{3,30}$/.test(cleaned);
+    if (isEmailFormat ? !validEmail : !validUsername) {
+      showCollabValidationError(
+        "Invalid Recipient",
+        isEmailFormat
+          ? "Enter a valid email address (for example, name@example.com)."
+          : "Usernames must be 3–30 characters using letters, numbers, dots, underscores, or hyphens."
+      );
+      return;
+    }
+
+    const myEmail = String(session.email || "").trim().toLowerCase();
+    const myUsername = String(session.username || "").trim().replace(/^@+/, "").toLowerCase();
+    if ((myEmail && cleaned === myEmail) || (myUsername && cleaned === myUsername)) {
+      showCollabValidationError("Cannot Invite Yourself", "You already own this note.");
+      return;
+    }
+
+    if (navigator.onLine === false) {
+      showCollabValidationError("You're Offline", "Reconnect to the internet to invite a collaborator.");
+      return;
+    }
+
+    setShareCollabError("");
     if (btn) { btn.disabled = true; btn.textContent = "Inviting..."; }
     try {
       const res = await apiPost({
@@ -10745,7 +10815,7 @@ if (shareCollabForm) {
         noteId: shareModalNote.Note_ID,
         ownerName: session.fullName || "",
         ownerEmail: session.email || "",
-        email: email,
+        email: cleaned,
         permission: permission,
         title: shareModalNote.Title || "Untitled Note",
         category: shareModalNote.Category || "General",
@@ -10757,14 +10827,22 @@ if (shareCollabForm) {
         shareModalData = res.data;
         ownedSharesMap.set(shareModalNote.Note_ID, res.data);
         if (emailInp) emailInp.value = "";
+        setShareCollabError("");
         renderShareModalState();
         renderWorkspace();
-        notify("success", "Collaborator Added", email + " can now " + (permission === "edit" ? "edit this note." : "view this note."), 2800);
+        const targetLabel = res.resolvedEmail || cleaned;
+        const permLabel = permission === "edit" ? "edit this note." : "view this note.";
+        notify(
+          "success",
+          res.updated ? "Permission Updated" : "Collaborator Added",
+          targetLabel + " can now " + permLabel,
+          2800
+        );
       } else {
-        notify("error", "Invite Failed", (res && res.message) || "Could not add collaborator.");
+        showCollabValidationError("Invite Failed", (res && res.message) || "Could not add collaborator.");
       }
     } catch (err) {
-      notify("error", "Connection Error", "Unable to invite collaborator right now.");
+      showCollabValidationError("Connection Error", "Unable to invite collaborator right now.");
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = "Invite"; }
     }

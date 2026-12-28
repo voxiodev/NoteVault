@@ -4394,6 +4394,9 @@ function handleListShares_(params) {
     }
 
     var userEmail = cleanSheetText_(auth.rowData[auth.headerMap.Email], "").trim().toLowerCase();
+    var userUsername = auth.headerMap.Username !== undefined
+      ? cleanSheetText_(auth.rowData[auth.headerMap.Username], "").trim().replace(/^@+/, "").toLowerCase()
+      : "";
 
     var notesSheet = ss.getSheetByName("Notes_Data");
     var nh = getHeaderMap_(notesSheet);
@@ -4425,6 +4428,7 @@ function handleListShares_(params) {
       var cOwnerId = String(cData[cr][ch.Owner_ID] || "").trim();
       var cEmail = cleanSheetText_(cData[cr][ch.Collaborator_Email], "").trim().toLowerCase();
       if (!cNoteId || !cOwnerId || !cEmail) continue;
+      var cNormalized = cEmail.replace(/^@+/, "");
       var cPerm = normalizeSharePermission_(cData[cr][ch.Permission]);
       var key = cOwnerId + "::" + cNoteId;
       if (!collabsByKey[key]) collabsByKey[key] = [];
@@ -4433,7 +4437,10 @@ function handleListShares_(params) {
         permission: cPerm,
         addedAt: cleanSheetText_(cData[cr][ch.Added_At], "")
       });
-      if (userEmail && cEmail === userEmail && cOwnerId !== userId) {
+      var isRecipient =
+        (userEmail && cEmail === userEmail) ||
+        (userUsername && cNormalized === userUsername);
+      if (isRecipient && cOwnerId !== userId) {
         sharedWithMeEntries.push({
           key: key,
           noteId: cNoteId,
@@ -4528,12 +4535,69 @@ function handleUpdateShare_(params) {
   });
 }
 
+function resolveCollaboratorIdentifier_(ss, rawInput) {
+  var trimmed = String(rawInput || "").trim().toLowerCase();
+  var normalized = trimmed.replace(/^@+/, "");
+  if (!normalized || normalized.length < 3 || normalized.length > 160 || /\s/.test(normalized)) {
+    return {
+      valid: false,
+      code: "INVALID_RECIPIENT",
+      message: "Enter a valid email address or username."
+    };
+  }
+
+  var isEmailFormat = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(normalized);
+  var isUsernameFormat = /^[a-z0-9._-]{3,30}$/.test(normalized);
+  if (!isEmailFormat && !isUsernameFormat) {
+    return {
+      valid: false,
+      code: "INVALID_RECIPIENT",
+      message: "Enter a valid email address or username."
+    };
+  }
+
+  var usersSheet = ss.getSheetByName("Users_Data");
+  if (usersSheet) {
+    var uh = getHeaderMap_(usersSheet);
+    var uData = usersSheet.getDataRange().getValues();
+    for (var r = 1; r < uData.length; r++) {
+      var uEmail = uh.Email !== undefined ? cleanSheetText_(uData[r][uh.Email], "").trim().toLowerCase() : "";
+      var uName = uh.Username !== undefined ? cleanSheetText_(uData[r][uh.Username], "").trim().replace(/^@+/, "").toLowerCase() : "";
+      if ((uEmail && uEmail === normalized) || (uName && uName === normalized)) {
+        return {
+          valid: true,
+          matchedUser: true,
+          userId: uh.User_ID !== undefined ? String(uData[r][uh.User_ID] || "").trim() : "",
+          email: uEmail || normalized,
+          username: uName
+        };
+      }
+    }
+  }
+
+  if (isEmailFormat) {
+    return {
+      valid: true,
+      matchedUser: false,
+      userId: "",
+      email: normalized,
+      username: ""
+    };
+  }
+
+  return {
+    valid: false,
+    code: "USER_NOT_FOUND",
+    message: "No NoteVault user found with username '@" + normalized + "'. Check spelling or enter their email address."
+  };
+}
+
 function handleAddCollaborator_(params) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var userId = String(params.userId || "").trim();
   var sessionToken = String(params.sessionToken || "").trim();
   var noteId = String(params.noteId || "").trim();
-  var email = String(params.email || "").trim().toLowerCase();
+  var rawRecipient = String(params.email || "").trim();
   var permission = normalizeSharePermission_(params.permission);
 
   var auth = getUserRowAndValidate_(ss, userId, sessionToken);
@@ -4543,12 +4607,23 @@ function handleAddCollaborator_(params) {
   if (!noteId) {
     return jsonResponse_({ success: false, message: "Note ID is required." });
   }
-  if (!email || email.length < 3 || email.length > 160) {
-    return jsonResponse_({ success: false, message: "Enter a valid email address or username." });
+
+  var resolved = resolveCollaboratorIdentifier_(ss, rawRecipient);
+  if (!resolved.valid) {
+    return jsonResponse_({ success: false, code: resolved.code, message: resolved.message });
   }
 
+  var email = resolved.email;
   var ownerEmail = cleanSheetText_(auth.rowData[auth.headerMap.Email], "").trim().toLowerCase();
-  if (ownerEmail && email === ownerEmail) {
+  var ownerUsername = auth.headerMap.Username !== undefined
+    ? cleanSheetText_(auth.rowData[auth.headerMap.Username], "").trim().replace(/^@+/, "").toLowerCase()
+    : "";
+  var rawNormalized = rawRecipient.toLowerCase().replace(/^@+/, "");
+  if (
+    (resolved.userId && resolved.userId === userId) ||
+    (ownerEmail && email === ownerEmail) ||
+    (ownerUsername && rawNormalized === ownerUsername)
+  ) {
     return jsonResponse_({ success: false, message: "You already own this note." });
   }
 
@@ -4569,14 +4644,22 @@ function handleAddCollaborator_(params) {
       String(data[r][ch.Owner_ID] || "").trim() === userId
     ) {
       existingCount++;
-      if (cleanSheetText_(data[r][ch.Collaborator_Email], "").trim().toLowerCase() === email) {
+      var storedVal = cleanSheetText_(data[r][ch.Collaborator_Email], "").trim().toLowerCase();
+      var storedNorm = storedVal.replace(/^@+/, "");
+      if (
+        storedVal === email ||
+        (resolved.username && storedNorm === resolved.username) ||
+        storedNorm === rawNormalized
+      ) {
         existingRowIdx = r + 1;
       }
     }
   }
 
   var istNow = getISTNow_();
-  if (existingRowIdx !== -1) {
+  var wasUpdated = existingRowIdx !== -1;
+  if (wasUpdated) {
+    collabSheet.getRange(existingRowIdx, ch.Collaborator_Email + 1).setNumberFormat("@").setValue(email);
     collabSheet.getRange(existingRowIdx, ch.Permission + 1).setNumberFormat("@").setValue(permission);
   } else {
     if (existingCount >= SCHEMA_CONFIG.MAX_COLLABORATORS) {
@@ -4598,6 +4681,8 @@ function handleAddCollaborator_(params) {
   var liveMatch = findNoteByIdAndOwner_(ss, noteId, userId);
   return jsonResponse_({
     success: true,
+    updated: wasUpdated,
+    resolvedEmail: email,
     data: formatShareRecord_(ss, refreshed.rowData, refreshed.headerMap, liveMatch, null)
   });
 }
@@ -4607,15 +4692,19 @@ function handleRemoveCollaborator_(params) {
   var userId = String(params.userId || "").trim();
   var sessionToken = String(params.sessionToken || "").trim();
   var noteId = String(params.noteId || "").trim();
-  var email = String(params.email || "").trim().toLowerCase();
+  var rawEmail = String(params.email || "").trim().toLowerCase();
+  var normalizedRaw = rawEmail.replace(/^@+/, "");
 
   var auth = getUserRowAndValidate_(ss, userId, sessionToken);
   if (!auth) {
     return jsonResponse_({ success: false, message: "Unauthorized: Invalid session." });
   }
-  if (!noteId || !email) {
+  if (!noteId || !normalizedRaw) {
     return jsonResponse_({ success: false, message: "Note ID and collaborator email are required." });
   }
+
+  var resolved = resolveCollaboratorIdentifier_(ss, rawEmail);
+  var targetEmail = resolved.valid ? resolved.email : normalizedRaw;
 
   var collabSheet = ss.getSheetByName("Note_Collaborators");
   var ch = getHeaderMap_(collabSheet);
@@ -4623,10 +4712,13 @@ function handleRemoveCollaborator_(params) {
   for (var r = data.length - 1; r >= 1; r--) {
     if (
       String(data[r][ch.Note_ID] || "").trim() === noteId &&
-      String(data[r][ch.Owner_ID] || "").trim() === userId &&
-      cleanSheetText_(data[r][ch.Collaborator_Email], "").trim().toLowerCase() === email
+      String(data[r][ch.Owner_ID] || "").trim() === userId
     ) {
-      collabSheet.deleteRow(r + 1);
+      var storedEmail = cleanSheetText_(data[r][ch.Collaborator_Email], "").trim().toLowerCase();
+      var storedNorm = storedEmail.replace(/^@+/, "");
+      if (storedEmail === rawEmail || storedEmail === targetEmail || storedNorm === normalizedRaw) {
+        collabSheet.deleteRow(r + 1);
+      }
     }
   }
 
@@ -4763,6 +4855,9 @@ function handleEditCollaboratorNote_(params) {
   }
 
   var userEmail = cleanSheetText_(auth.rowData[auth.headerMap.Email], "").trim().toLowerCase();
+  var userUsername = auth.headerMap.Username !== undefined
+    ? cleanSheetText_(auth.rowData[auth.headerMap.Username], "").trim().replace(/^@+/, "").toLowerCase()
+    : "";
   var userName = cleanSheetText_(auth.rowData[auth.headerMap.Full_Name], userEmail || "Collaborator");
 
   var collabSheet = ss.getSheetByName("Note_Collaborators");
@@ -4771,10 +4866,15 @@ function handleEditCollaboratorNote_(params) {
   var hasEditPermission = false;
 
   for (var cr = 1; cr < cData.length; cr++) {
+    var rowEmail = cleanSheetText_(cData[cr][ch.Collaborator_Email], "").trim().toLowerCase();
+    var rowNorm = rowEmail.replace(/^@+/, "");
+    var isMatch =
+      (userEmail && rowEmail === userEmail) ||
+      (userUsername && rowNorm === userUsername);
     if (
       String(cData[cr][ch.Note_ID] || "").trim() === noteId &&
       String(cData[cr][ch.Owner_ID] || "").trim() === ownerId &&
-      cleanSheetText_(cData[cr][ch.Collaborator_Email], "").trim().toLowerCase() === userEmail
+      isMatch
     ) {
       if (normalizeSharePermission_(cData[cr][ch.Permission]) === "edit") {
         hasEditPermission = true;

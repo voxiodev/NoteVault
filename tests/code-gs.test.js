@@ -2415,6 +2415,169 @@ test("Code.gs persists scenic & custom gradient backgrounds and coral/indigo col
   }
 });
 
+test("Code.gs resolves collaborator usernames/@usernames, rejects self-invites and unknown usernames, and supports legacy username rows", () => {
+  const gas = createGasSandbox();
+  gas.sandbox.ensureSchema_();
+
+  const ownerRes = gas.callPost({
+    action: "signup",
+    fullName: "Aarav Owner",
+    email: "aarav.own@example.com",
+    username: "aarav_own",
+    password: "Password1!",
+    pin: "1234"
+  });
+  assert.equal(ownerRes.success, true);
+  const owner = ownerRes.data;
+
+  const priyaRes = gas.callPost({
+    action: "signup",
+    fullName: "Priya Team",
+    email: "priya.team@example.com",
+    username: "priya_team",
+    password: "Password1!",
+    pin: "5678"
+  });
+  assert.equal(priyaRes.success, true);
+  const priya = priyaRes.data;
+
+  const noteRes = gas.callPost({
+    action: "add",
+    userId: owner.userId,
+    sessionToken: owner.sessionToken,
+    title: "Sprint Plan",
+    content: "Initial draft"
+  });
+  assert.equal(noteRes.success, true);
+  const noteId = noteRes.data.Note_ID;
+
+  // 1. Unknown bare username is rejected without polluting Shared_Notes or Note_Collaborators
+  const unknownRes = gas.callPost({
+    action: "add_collaborator",
+    userId: owner.userId,
+    sessionToken: owner.sessionToken,
+    noteId,
+    email: "ghost_user_99",
+    permission: "view"
+  });
+  assert.equal(unknownRes.success, false);
+  assert.equal(unknownRes.code, "USER_NOT_FOUND");
+  assert.equal(gas.ss.getSheetByName("Shared_Notes").getDataRange().getValues().length, 1);
+  assert.equal(gas.ss.getSheetByName("Note_Collaborators").getDataRange().getValues().length, 1);
+
+  // 2. Invalid whitespace recipient is rejected
+  const spacesRes = gas.callPost({
+    action: "add_collaborator",
+    userId: owner.userId,
+    sessionToken: owner.sessionToken,
+    noteId,
+    email: "bad user",
+    permission: "view"
+  });
+  assert.equal(spacesRes.success, false);
+  assert.equal(spacesRes.code, "INVALID_RECIPIENT");
+
+  // 3. Self-invite by username and @username is blocked
+  const selfPlain = gas.callPost({
+    action: "add_collaborator",
+    userId: owner.userId,
+    sessionToken: owner.sessionToken,
+    noteId,
+    email: "aarav_own",
+    permission: "edit"
+  });
+  assert.equal(selfPlain.success, false);
+  assert.match(selfPlain.message, /already own/i);
+
+  const selfAt = gas.callPost({
+    action: "add_collaborator",
+    userId: owner.userId,
+    sessionToken: owner.sessionToken,
+    noteId,
+    email: "@AARAV_OWN",
+    permission: "edit"
+  });
+  assert.equal(selfAt.success, false);
+  assert.match(selfAt.message, /already own/i);
+
+  // 4. Inviting by username resolves to canonical email and appears in Shared with me
+  const inviteByUsername = gas.callPost({
+    action: "add_collaborator",
+    userId: owner.userId,
+    sessionToken: owner.sessionToken,
+    noteId,
+    email: "priya_team",
+    permission: "view"
+  });
+  assert.equal(inviteByUsername.success, true);
+  assert.equal(inviteByUsername.updated, false);
+  assert.equal(inviteByUsername.resolvedEmail, "priya.team@example.com");
+  assert.equal(inviteByUsername.data.collaborators.length, 1);
+  assert.equal(inviteByUsername.data.collaborators[0].email, "priya.team@example.com");
+  assert.equal(inviteByUsername.data.collaborators[0].permission, "view");
+
+  // 5. Re-inviting by @USERNAME updates permission in place instead of duplicating
+  const upgradeByAtUsername = gas.callPost({
+    action: "add_collaborator",
+    userId: owner.userId,
+    sessionToken: owner.sessionToken,
+    noteId,
+    email: "@PRIYA_TEAM",
+    permission: "edit"
+  });
+  assert.equal(upgradeByAtUsername.success, true);
+  assert.equal(upgradeByAtUsername.updated, true);
+  assert.equal(upgradeByAtUsername.data.collaborators.length, 1);
+  assert.equal(upgradeByAtUsername.data.collaborators[0].permission, "edit");
+
+  // Priya sees note in sharedWithMe and can edit it
+  const priyaShares = gas.callGet({
+    action: "list_shares",
+    userId: priya.userId,
+    sessionToken: priya.sessionToken
+  });
+  assert.equal(priyaShares.success, true);
+  assert.equal(priyaShares.data.sharedWithMe.length, 1);
+  assert.equal(priyaShares.data.sharedWithMe[0].noteId, noteId);
+
+  const editByCollab = gas.callPost({
+    action: "edit_collaborator_note",
+    userId: priya.userId,
+    sessionToken: priya.sessionToken,
+    ownerId: owner.userId,
+    noteId,
+    title: "Sprint Plan",
+    content: "Updated by Priya"
+  });
+  assert.equal(editByCollab.success, true);
+  assert.equal(editByCollab.data.note.Content, "Updated by Priya");
+
+  // 6. Legacy row storing raw username still shows in sharedWithMe and can be removed by username
+  const collabSheet = gas.ss.getSheetByName("Note_Collaborators");
+  const ch = gas.sandbox.getHeaderMap_(collabSheet);
+  collabSheet.getRange(2, ch.Collaborator_Email + 1).setValue("priya_team");
+
+  const priyaLegacyShares = gas.callGet({
+    action: "list_shares",
+    userId: priya.userId,
+    sessionToken: priya.sessionToken
+  });
+  assert.equal(priyaLegacyShares.success, true);
+  assert.equal(priyaLegacyShares.data.sharedWithMe.length, 1);
+
+  const removeLegacy = gas.callPost({
+    action: "remove_collaborator",
+    userId: owner.userId,
+    sessionToken: owner.sessionToken,
+    noteId,
+    email: "@priya_team"
+  });
+  assert.equal(removeLegacy.success, true);
+  assert.equal(removeLegacy.data.collaborators.length, 0);
+  // Shared_Notes row is also auto-cleaned when no collaborators and public link is OFF
+  assert.equal(gas.ss.getSheetByName("Shared_Notes").getDataRange().getValues().length, 1);
+});
+
 
 
 
