@@ -54,7 +54,8 @@ const {
   computeAvatarCoverScale,
   clampAvatarCropOffset,
   computeAvatarCropSourceRect,
-  computeAvatarPinchZoom
+  computeAvatarPinchZoom,
+  resolveAuthoritativeProfileFields
 } = require("../js/workspace-utils.js");
 
 test("formatStorageBytes formats bytes, KB, and MB cleanly", () => {
@@ -1070,5 +1071,83 @@ test("avatar crop geometry helpers cover frame, clamp pan edges, map 1:1 source 
   assert.equal(computeAvatarPinchZoom(1.1, 100, 40, 1, 3), 1);
   assert.equal(computeAvatarPinchZoom(1.5, 0, 100, 1, 3), 1.5);
 });
+
+test("resolveAuthoritativeProfileFields prevents stale localStorage prefs from overriding server/session name or removed avatar", () => {
+  // 1. Fresh login on Device B where localStorage still holds an old fullName from prior session
+  const loginRes = resolveAuthoritativeProfileFields(
+    {
+      userId: "U1",
+      fullName: "Alice Renamed",
+      email: "Alice@Example.com",
+      username: "@Alice_Dev",
+      avatarUrl: ""
+    },
+    null,
+    {
+      fullName: "Old Device Name",
+      avatarUrl: "https://lh3.googleusercontent.com/d/staleAvatar",
+      phone: "+91 9876543210"
+    }
+  );
+  assert.equal(loginRes.fullName, "Alice Renamed");
+  assert.equal(loginRes.email, "alice@example.com");
+  assert.equal(loginRes.username, "alice_dev");
+  assert.equal(loginRes.avatarUrl, "");
+  assert.equal(loginRes.nextPrefs.fullName, "Alice Renamed");
+  assert.equal(loginRes.nextPrefs.phone, "+91 9876543210");
+  assert.equal("avatarUrl" in loginRes.nextPrefs, false);
+
+  // 2. Background fetch / check_session updates an already-signed-in Device B
+  const syncRes = resolveAuthoritativeProfileFields(
+    {
+      userId: "U1",
+      fullName: "Old Stale Session Name",
+      email: "alice@example.com",
+      username: "alice_dev",
+      avatarUrl: ""
+    },
+    {
+      fullName: "Alice Cloud Synced",
+      email: "ALICE@example.com",
+      username: "alice_new",
+      avatarUrl: "https://lh3.googleusercontent.com/d/newAvatar123"
+    },
+    {
+      fullName: "Very Old Cached Prefs Name",
+      phone: "+91 9123456789"
+    }
+  );
+  assert.equal(syncRes.changed, true);
+  assert.equal(syncRes.fullName, "Alice Cloud Synced");
+  assert.equal(syncRes.username, "alice_new");
+  assert.equal(syncRes.avatarUrl, "https://lh3.googleusercontent.com/d/newAvatar123");
+  assert.equal(syncRes.nextPrefs.fullName, "Alice Cloud Synced");
+  assert.equal(syncRes.nextPrefs.avatarUrl, "https://lh3.googleusercontent.com/d/newAvatar123");
+  assert.equal(syncRes.nextPrefs.phone, "+91 9123456789");
+
+  // 3. No false changes reported when already in sync
+  const steadyRes = resolveAuthoritativeProfileFields(
+    {
+      userId: "U1",
+      fullName: "Alice Cloud Synced",
+      email: "alice@example.com",
+      username: "alice_new",
+      avatarUrl: "https://lh3.googleusercontent.com/d/newAvatar123"
+    },
+    {
+      fullName: "Alice Cloud Synced",
+      email: "alice@example.com",
+      username: "alice_new",
+      avatarUrl: "https://lh3.googleusercontent.com/d/newAvatar123"
+    },
+    {
+      fullName: "Alice Cloud Synced",
+      avatarUrl: "https://lh3.googleusercontent.com/d/newAvatar123"
+    }
+  );
+  assert.equal(steadyRes.changed, false);
+  assert.equal(steadyRes.prefsChanged, false);
+});
+
 
 

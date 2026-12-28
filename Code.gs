@@ -1394,6 +1394,9 @@ function applyProfileIdentityUpdate_(ss, auth, fullName, email, updateUsername, 
       }
     }
   }
+  if (typeof SpreadsheetApp.flush === "function") {
+    SpreadsheetApp.flush();
+  }
 }
 
 function verifyProfileEmailOtpRecord_(userId, newEmail, otp) {
@@ -3260,6 +3263,18 @@ function handleFetchNotes_(params) {
     var userLatestDeviceId = auth.headerMap.LatestDeviceID !== undefined
       ? sanitizeDeviceSubscriptionId_(auth.rowData[auth.headerMap.LatestDeviceID])
       : "";
+    var userFullName = auth.headerMap.Full_Name !== undefined
+      ? cleanSheetString_(auth.rowData[auth.headerMap.Full_Name])
+      : "";
+    var userEmail = auth.headerMap.Email !== undefined
+      ? cleanSheetString_(auth.rowData[auth.headerMap.Email]).toLowerCase()
+      : "";
+    var userUsername = auth.headerMap.Username !== undefined
+      ? cleanSheetString_(auth.rowData[auth.headerMap.Username]).toLowerCase()
+      : "";
+    var userAvatarUrl = auth.headerMap.Avatar_URL !== undefined
+      ? getSafeAvatarUrl_(auth.rowData[auth.headerMap.Avatar_URL])
+      : "";
 
     var purgedCount = purgeExpiredTrash_(ss, userId);
 
@@ -3305,6 +3320,10 @@ function handleFetchNotes_(params) {
       purgedCount: purgedCount,
       theme: userTheme,
       latestDeviceId: userLatestDeviceId,
+      fullName: userFullName,
+      email: userEmail,
+      username: userUsername,
+      avatarUrl: userAvatarUrl,
       data: notes
     });
   } finally {

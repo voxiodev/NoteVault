@@ -1610,6 +1610,75 @@
     return Math.max(lo, Math.min(hi, cur * (n / p)));
   }
 
+  function cleanProfileName(val) {
+    const s = String(val === undefined || val === null ? "" : val).trim();
+    if (!s || s.toUpperCase() === "N/A") return "";
+    return s;
+  }
+
+  function resolveAuthoritativeProfileFields(sessionObj, serverData, prefsObj) {
+    const sess = sessionObj && typeof sessionObj === "object" ? sessionObj : {};
+    const srv = serverData && typeof serverData === "object" ? serverData : null;
+    const prefs = prefsObj && typeof prefsObj === "object" ? prefsObj : {};
+
+    const srvName = srv && typeof srv.fullName === "string" ? cleanProfileName(srv.fullName) : "";
+    const sessName = typeof sess.fullName === "string" ? cleanProfileName(sess.fullName) : "";
+    const prefName = typeof prefs.fullName === "string" ? cleanProfileName(prefs.fullName) : "";
+    const fullName = srvName || sessName || prefName || "User";
+
+    const srvEmail = srv && typeof srv.email === "string" ? String(srv.email).trim().toLowerCase() : "";
+    const sessEmail = typeof sess.email === "string" ? String(sess.email).trim().toLowerCase() : "";
+    const email = srvEmail || sessEmail || "";
+
+    const hasSrvUsername = Boolean(srv && typeof srv.username === "string");
+    const srvUsername = hasSrvUsername ? String(srv.username).trim().replace(/^@+/, "").toLowerCase() : "";
+    const sessUsername = typeof sess.username === "string" ? String(sess.username).trim().replace(/^@+/, "").toLowerCase() : "";
+    const username = hasSrvUsername ? (srvUsername || sessUsername) : sessUsername;
+
+    const hasSrvAvatar = Boolean(srv && typeof srv.avatarUrl === "string");
+    const hasSessAvatar = typeof sess.avatarUrl === "string";
+    let avatarUrl = "";
+    if (hasSrvAvatar) {
+      avatarUrl = String(srv.avatarUrl).trim();
+    } else if (hasSessAvatar) {
+      avatarUrl = String(sess.avatarUrl).trim();
+    } else {
+      avatarUrl = String(prefs.avatarUrl || prefs.avatarDataUrl || "").trim();
+    }
+
+    const nextPrefs = Object.assign({}, prefs, { fullName: fullName });
+    if (hasSrvAvatar || hasSessAvatar) {
+      if (avatarUrl) {
+        nextPrefs.avatarUrl = avatarUrl;
+      } else {
+        delete nextPrefs.avatarUrl;
+      }
+      delete nextPrefs.avatarDataUrl;
+    }
+
+    const changed =
+      fullName !== String(sess.fullName || "") ||
+      email !== String(sess.email || "") ||
+      username !== String(sess.username || "") ||
+      avatarUrl !== String(sess.avatarUrl || "");
+
+    const prefsChanged =
+      nextPrefs.fullName !== prefs.fullName ||
+      (nextPrefs.avatarUrl || "") !== (prefs.avatarUrl || "") ||
+      Object.prototype.hasOwnProperty.call(nextPrefs, "avatarDataUrl") !==
+        Object.prototype.hasOwnProperty.call(prefs, "avatarDataUrl");
+
+    return {
+      fullName: fullName,
+      email: email,
+      username: username,
+      avatarUrl: avatarUrl,
+      changed: changed,
+      prefsChanged: prefsChanged,
+      nextPrefs: nextPrefs
+    };
+  }
+
   return {
     DEFAULT_STORAGE_QUOTA_BYTES: DEFAULT_STORAGE_QUOTA_BYTES,
     TRASH_RETENTION_DAYS: TRASH_RETENTION_DAYS,
@@ -1690,6 +1759,7 @@
     computeAvatarCoverScale: computeAvatarCoverScale,
     clampAvatarCropOffset: clampAvatarCropOffset,
     computeAvatarCropSourceRect: computeAvatarCropSourceRect,
-    computeAvatarPinchZoom: computeAvatarPinchZoom
+    computeAvatarPinchZoom: computeAvatarPinchZoom,
+    resolveAuthoritativeProfileFields: resolveAuthoritativeProfileFields
   };
 });

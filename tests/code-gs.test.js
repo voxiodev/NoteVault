@@ -2703,6 +2703,70 @@ test("Code.gs shares only title and body without labels and preserves owner's pr
   assert.equal(ownerFetch.data[0].Category, "SecretTrip,PrivateLabel");
 });
 
+test("Code.gs returns updated Full_Name consistently across update_profile, login, check_session, and fetch for multi-device sync", () => {
+  const gas = createGasSandbox();
+  gas.sandbox.ensureSchema_();
+
+  const su = gas.callPost({
+    action: "signup",
+    fullName: "Original Device Name",
+    email: "syncname@example.com",
+    username: "sync_name",
+    password: "Password1!",
+    pin: "1234"
+  });
+  assert.equal(su.success, true);
+  assert.equal(su.data.fullName, "Original Device Name");
+
+  // Device A updates Full_Name
+  const upd = gas.callPost({
+    action: "update_profile",
+    userId: su.data.userId,
+    sessionToken: su.data.sessionToken,
+    fullName: "Updated Cross Device Name",
+    email: "syncname@example.com"
+  });
+  assert.equal(upd.success, true);
+  assert.equal(upd.data.fullName, "Updated Cross Device Name");
+
+  // Existing session check_session and fetch immediately reflect the updated Full_Name
+  const cs = gas.callGet({
+    action: "check_session",
+    userId: su.data.userId,
+    sessionToken: su.data.sessionToken
+  });
+  assert.equal(cs.success, true);
+  assert.equal(cs.data.fullName, "Updated Cross Device Name");
+
+  const fetched = gas.callGet({
+    action: "fetch",
+    userId: su.data.userId,
+    sessionToken: su.data.sessionToken
+  });
+  assert.equal(fetched.success, true);
+  assert.equal(fetched.fullName, "Updated Cross Device Name");
+  assert.equal(fetched.email, "syncname@example.com");
+  assert.equal(fetched.username, "sync_name");
+
+  // Device B logs into the same account and receives the updated Full_Name
+  const loginDeviceB = gas.callPost({
+    action: "login",
+    email: "syncname@example.com",
+    password: "Password1!"
+  });
+  assert.equal(loginDeviceB.success, true);
+  assert.equal(loginDeviceB.data.fullName, "Updated Cross Device Name");
+
+  const fetchDeviceB = gas.callGet({
+    action: "fetch",
+    userId: loginDeviceB.data.userId,
+    sessionToken: loginDeviceB.data.sessionToken
+  });
+  assert.equal(fetchDeviceB.success, true);
+  assert.equal(fetchDeviceB.fullName, "Updated Cross Device Name");
+});
+
+
 
 
 

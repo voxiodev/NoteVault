@@ -653,17 +653,26 @@ async function verifyActiveSessionNow(force) {
     if (
       res &&
       res.success &&
-      res.data &&
       session &&
       session.userId === snapshotUserId &&
-      session.sessionToken === snapshotToken &&
-      typeof res.data.avatarUrl === "string"
+      session.sessionToken === snapshotToken
     ) {
-      const nextAvatar = getSafeImageSrc(res.data.avatarUrl);
-      if (nextAvatar !== String(session.avatarUrl || "")) {
-        session.avatarUrl = nextAvatar;
-        persistLocalSession(Object.assign({}, session, { theme: currentTheme }));
-        syncProfileIdentityUI();
+      const serverProfile =
+        res.data && !Array.isArray(res.data) && typeof res.data === "object"
+          ? res.data
+          : {
+              fullName: res.fullName,
+              email: res.email,
+              username: res.username,
+              avatarUrl: res.avatarUrl,
+              theme: res.theme
+            };
+      if (typeof applyServerIdentityToSession === "function") {
+        applyServerIdentityToSession(serverProfile, {
+          persistCookie: true,
+          syncUI: true,
+          preserveInputs: activeProfileSubpage === "profile-details-modal"
+        });
       }
     }
     if (
@@ -2218,10 +2227,109 @@ function saveProfilePrefs(userId, prefs) {
   safeStorage.set("sheetkeep_profile_" + userId, JSON.stringify(prefs || {}));
 }
 
-function syncProfileIdentityUI() {
+function applyServerIdentityToSession(serverData, options) {
+  if (!session || !session.userId) return false;
+  const opts = options || {};
+  const prevPrefs = loadProfilePrefs(session.userId);
+  const srv = serverData && typeof serverData === "object" ? serverData : null;
+  const safeServer = srv
+    ? Object.assign({}, srv, {
+        avatarUrl: typeof srv.avatarUrl === "string" ? getSafeImageSrc(srv.avatarUrl) : undefined
+      })
+    : null;
+  const safeSession = Object.assign({}, session, {
+    avatarUrl: typeof session.avatarUrl === "string" ? getSafeImageSrc(session.avatarUrl) : undefined
+  });
+
+  const resolved =
+    window.SheetKeepUtils && typeof window.SheetKeepUtils.resolveAuthoritativeProfileFields === "function"
+      ? window.SheetKeepUtils.resolveAuthoritativeProfileFields(safeSession, safeServer, prevPrefs)
+      : (() => {
+          const fullName =
+            ((safeServer && typeof safeServer.fullName === "string" && safeServer.fullName.trim()) ||
+              (safeSession.fullName && String(safeSession.fullName).trim()) ||
+              (prevPrefs.fullName && String(prevPrefs.fullName).trim()) ||
+              "User").trim();
+          const email =
+            ((safeServer && typeof safeServer.email === "string" && safeServer.email.trim().toLowerCase()) ||
+              (safeSession.email && String(safeSession.email).trim().toLowerCase()) ||
+              "").trim();
+          const username =
+            ((safeServer && typeof safeServer.username === "string" && safeServer.username.trim().replace(/^@+/, "").toLowerCase()) ||
+              (safeSession.username && String(safeSession.username).trim().replace(/^@+/, "").toLowerCase()) ||
+              "").trim();
+          const hasSrvAvatar = Boolean(safeServer && typeof safeServer.avatarUrl === "string");
+          const hasSessAvatar = typeof safeSession.avatarUrl === "string";
+          const avatarUrl = hasSrvAvatar
+            ? safeServer.avatarUrl
+            : hasSessAvatar
+              ? safeSession.avatarUrl
+              : getSafeImageSrc(prevPrefs.avatarUrl || prevPrefs.avatarDataUrl || "");
+          const nextPrefs = Object.assign({}, prevPrefs, { fullName: fullName });
+          if (hasSrvAvatar || hasSessAvatar) {
+            if (avatarUrl) nextPrefs.avatarUrl = avatarUrl;
+            else delete nextPrefs.avatarUrl;
+            delete nextPrefs.avatarDataUrl;
+          }
+          const changed =
+            fullName !== String(session.fullName || "") ||
+            email !== String(session.email || "") ||
+            username !== String(session.username || "") ||
+            avatarUrl !== String(session.avatarUrl || "");
+          return {
+            fullName,
+            email,
+            username,
+            avatarUrl,
+            changed,
+            prefsChanged: nextPrefs.fullName !== prevPrefs.fullName || (nextPrefs.avatarUrl || "") !== (prevPrefs.avatarUrl || ""),
+            nextPrefs
+          };
+        })();
+
+  if (resolved.prefsChanged) {
+    saveProfilePrefs(session.userId, resolved.nextPrefs);
+  }
+  if (resolved.changed) {
+    session.fullName = resolved.fullName;
+    if (resolved.email) session.email = resolved.email;
+    if (typeof resolved.username === "string") session.username = resolved.username;
+    session.avatarUrl = resolved.avatarUrl;
+    if (!opts.skipPersist) {
+      const updatedSession = Object.assign({}, session, { theme: currentTheme });
+      persistLocalSession(updatedSession);
+      if (opts.persistCookie) {
+        persistSessionCookie(updatedSession);
+      }
+    }
+  }
+  if (opts.syncUI) {
+    syncProfileIdentityUI({ preserveInputs: Boolean(opts.preserveInputs) });
+  }
+  return resolved.changed;
+}
+
+function syncProfileIdentityUI(options) {
   if (!session) return;
+  const opts = options || {};
   const prefs = loadProfilePrefs(session.userId);
-  const displayName = (prefs.fullName || session.fullName || "User").trim();
+  const resolved =
+    window.SheetKeepUtils && typeof window.SheetKeepUtils.resolveAuthoritativeProfileFields === "function"
+      ? window.SheetKeepUtils.resolveAuthoritativeProfileFields(
+          Object.assign({}, session, {
+            avatarUrl: typeof session.avatarUrl === "string" ? getSafeImageSrc(session.avatarUrl) : undefined
+          }),
+          null,
+          prefs
+        )
+      : {
+          fullName: (session.fullName || prefs.fullName || "User").trim(),
+          avatarUrl:
+            typeof session.avatarUrl === "string"
+              ? getSafeImageSrc(session.avatarUrl)
+              : getSafeImageSrc(prefs.avatarUrl || prefs.avatarDataUrl || "")
+        };
+  const displayName = resolved.fullName || "User";
   const phoneVal = prefs.phone || "";
   session.fullName = displayName;
 
@@ -2239,7 +2347,7 @@ function syncProfileIdentityUI() {
     if (avatarBox) avatarBox.textContent = initials;
   }
   if (avatarImgEl) {
-    const savedAvatar = getSafeImageSrc(session.avatarUrl || prefs.avatarUrl || prefs.avatarDataUrl || "");
+    const savedAvatar = getSafeImageSrc(resolved.avatarUrl || "");
     if (savedAvatar) {
       avatarImgEl.referrerPolicy = "no-referrer";
       avatarImgEl.onerror = () => {
@@ -2262,18 +2370,20 @@ function syncProfileIdentityUI() {
   const profileUserIdEl = document.getElementById("profile-userid");
   if (profileUserIdEl) profileUserIdEl.textContent = session.userId || "";
 
-  const nameField = document.getElementById("profile-field-name");
-  const emailField = document.getElementById("profile-field-email");
-  const phoneField = document.getElementById("profile-field-phone");
-  if (nameField) nameField.value = displayName;
-  if (emailField) emailField.value = session.email || "";
-  if (phoneField) {
-    const fmtPhone =
-      window.SheetKeepUtils && typeof window.SheetKeepUtils.formatIndianMobileInput === "function"
-        ? window.SheetKeepUtils.formatIndianMobileInput(phoneVal)
-        : "+91 " + String(phoneVal || "").replace(/^\+?91\s*/, "").replace(/\D+/g, "").slice(0, 10);
-    phoneField.value = fmtPhone;
-    phoneField.removeAttribute("aria-invalid");
+  if (!opts.preserveInputs) {
+    const nameField = document.getElementById("profile-field-name");
+    const emailField = document.getElementById("profile-field-email");
+    const phoneField = document.getElementById("profile-field-phone");
+    if (nameField) nameField.value = displayName;
+    if (emailField) emailField.value = session.email || "";
+    if (phoneField) {
+      const fmtPhone =
+        window.SheetKeepUtils && typeof window.SheetKeepUtils.formatIndianMobileInput === "function"
+          ? window.SheetKeepUtils.formatIndianMobileInput(phoneVal)
+          : "+91 " + String(phoneVal || "").replace(/^\+?91\s*/, "").replace(/\D+/g, "").slice(0, 10);
+      phoneField.value = fmtPhone;
+      phoneField.removeAttribute("aria-invalid");
+    }
   }
 }
 
@@ -2755,6 +2865,7 @@ function syncMobileNavState() {
 function enterWorkspace(authData, purgedCount, options) {
   const opts = options || {};
   session = Object.assign({}, authData);
+  applyServerIdentityToSession(authData, { skipPersist: true, syncUI: false });
   const startTab =
     opts.initialTab === "trash" || opts.initialTab === "profile" || opts.initialTab === "shared" || opts.initialTab === "archive"
       ? opts.initialTab
@@ -3181,6 +3292,19 @@ async function syncFromSheets(silent, notifyOnSuccess) {
           persistSessionCookie(updatedSession);
         }
       }
+      applyServerIdentityToSession(
+        {
+          fullName: res.fullName,
+          email: res.email,
+          username: res.username,
+          avatarUrl: res.avatarUrl
+        },
+        {
+          persistCookie: true,
+          syncUI: true,
+          preserveInputs: activeProfileSubpage === "profile-details-modal"
+        }
+      );
       if (!silent || themeChanged || nextSignature !== prevSignature) {
         renderWorkspace();
       }
@@ -9633,8 +9757,11 @@ const avatarSheetGalleryBtn = document.getElementById("avatar-sheet-gallery-btn"
 
 function hasCurrentProfileAvatar() {
   if (!session || !session.userId) return false;
+  if (typeof session.avatarUrl === "string") {
+    return Boolean(getSafeImageSrc(session.avatarUrl));
+  }
   const prefs = loadProfilePrefs(session.userId);
-  return Boolean(getSafeImageSrc(session.avatarUrl || prefs.avatarUrl || prefs.avatarDataUrl || ""));
+  return Boolean(getSafeImageSrc(prefs.avatarUrl || prefs.avatarDataUrl || ""));
 }
 
 function openProfileAvatarSheet() {
@@ -10357,8 +10484,12 @@ if (changeUsernameForm) {
       });
       if (res && res.success) {
         session.username = (res.data && res.data.username) ? String(res.data.username).toLowerCase() : nextUsername;
+        if (res.data && res.data.fullName) {
+          session.fullName = String(res.data.fullName).trim();
+        }
         persistLocalSession(Object.assign({}, session, { theme: currentTheme }));
         persistSessionCookie(Object.assign({}, session, { theme: currentTheme }));
+        syncProfileIdentityUI({ preserveInputs: activeProfileSubpage === "profile-details-modal" });
         closeChangeUsernameModal();
         notify("success", "Username Updated", "Your username is now @" + session.username + ".");
       } else {
@@ -10881,8 +11012,13 @@ document.getElementById("profile-edit-save-btn").addEventListener("click", async
   // Name / Mobile Number only change -> save directly with NO OTP
   let finalName = newName;
   const finalEmail = oldEmail || newEmail;
+  const needsServerNameSync = newName !== oldName || Boolean(session._profileNameUnsynced);
 
-  if (newName !== oldName && (typeof navigator === "undefined" || navigator.onLine !== false)) {
+  if (needsServerNameSync) {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      notify("error", "You're Offline", "Connect to the internet to save your name across devices.");
+      return;
+    }
     if (saveBtn) {
       saveBtn.disabled = true;
       saveBtn.textContent = "Saving...";
@@ -10895,14 +11031,24 @@ document.getElementById("profile-edit-save-btn").addEventListener("click", async
         fullName: newName,
         email: finalEmail
       });
+      if (isUnauthorizedSessionResponse(res)) {
+        handleRemoteSessionInvalidated(res);
+        return;
+      }
       if (res && res.success) {
         if (res.data && res.data.fullName) finalName = String(res.data.fullName).trim();
-      } else if (res && res.message && !(res.code === "UNSUPPORTED_ACTION" || /unsupported post action|temporarily unavailable/i.test(String(res.message || "")))) {
-        notify("error", "Update Failed", res.message);
+        delete session._profileNameUnsynced;
+      } else {
+        const msg =
+          res && (res.code === "UNSUPPORTED_ACTION" || /unsupported post action|temporarily unavailable/i.test(String(res.message || "")))
+            ? "Please redeploy the updated Google Apps Script backend to sync profile updates."
+            : ((res && res.message) || "Could not update your name right now. Please try again.");
+        notify("error", "Update Failed", msg);
         return;
       }
     } catch (_) {
-      // Offline / transient network fallback still persists local profile changes cleanly
+      notify("error", "Connection Error", "Unable to save your name to the server. Please check your connection and try again.");
+      return;
     } finally {
       if (saveBtn) {
         saveBtn.disabled = false;
