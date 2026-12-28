@@ -396,8 +396,6 @@ let sharedWithMe = [];
 let ownedSharesMap = new Map();
 let activeTab = "notes"; // 'notes' | 'shared' | 'archive' | 'trash' | 'profile'
 let selectedNoteIds = new Set();
-let expandedNoteIds = new Set();
-let noteCardExpandResizeTimer = null;
 let selectionLongPressTimer = null;
 let selectionLongPressStart = null;
 let selectionSuppressClickUntil = 0;
@@ -3779,21 +3777,20 @@ function renderWorkspace() {
         card.appendChild(topBar);
 
         const inner = document.createElement("div");
-        inner.className = "p-3.5 sm:p-4 flex flex-col justify-between flex-1 min-h-0 overflow-hidden gap-3" + (canEdit ? " cursor-pointer" : "");
-        if (canEdit) {
-          inner.addEventListener("click", (e) => {
-            if (e.target && e.target.closest("button, a, input, textarea, select, .drag-handle")) return;
-            if (window.getSelection && String(window.getSelection()).trim().length > 0) return;
-            openEditModal({
-              Note_ID: item.noteId,
-              Title: n.Title,
-              Content: n.Content,
-              Color: n.Color,
-              sharedOwnerId: item.ownerId,
-              sharedOwnerName: item.ownerName
-            }, { mode: "view" });
-          });
-        }
+        inner.className = "p-3.5 sm:p-4 flex flex-col justify-between flex-1 min-h-0 overflow-hidden gap-3 cursor-pointer";
+        inner.addEventListener("click", (e) => {
+          if (e.target && e.target.closest("button, a, input, textarea, select, .drag-handle")) return;
+          if (hasTextSelectionInCard(card)) return;
+          openEditModal({
+            Note_ID: item.noteId,
+            Title: n.Title,
+            Content: n.Content,
+            Color: n.Color,
+            Updated_At: n.Updated_At,
+            sharedOwnerId: item.ownerId,
+            sharedOwnerName: item.ownerName
+          }, { mode: canEdit ? "edit" : "view" });
+        });
 
         const top = document.createElement("div");
         top.className = "min-h-0 flex-1 overflow-hidden";
@@ -3953,8 +3950,9 @@ function renderWorkspace() {
             inner.className = "p-3.5 sm:p-4 flex flex-col justify-between flex-1 min-h-0 overflow-hidden gap-3 cursor-pointer";
             inner.addEventListener("click", (e) => {
               if (e.target && e.target.closest("button, a, input, textarea, select")) return;
-              if (window.getSelection && String(window.getSelection()).trim().length > 0) return;
-              openEditModal(note, { mode: "edit" });
+              if (hasTextSelectionInCard(card)) return;
+              const liveNote = notes.find((x) => x.Note_ID === note.Note_ID) || note;
+              openEditModal(liveNote, { mode: "edit" });
             });
 
             const top = document.createElement("div");
@@ -4118,15 +4116,12 @@ function renderWorkspace() {
         showDragHandle ? "1" : "0",
         lightModeFlag,
         selectedTagsSig,
-        retentionInfo ? retentionInfo.label + "|" + retentionInfo.urgency : "",
-        expandedNoteIds.has(note.Note_ID) ? "1" : "0"
+        retentionInfo ? retentionInfo.label + "|" + retentionInfo.urgency : ""
       ]);
       return {
         key: cardKey,
         sig,
         build: () => {
-      const isExpanded = expandedNoteIds.has(note.Note_ID);
-
       const card = document.createElement("article");
       card.dataset.noteId = note.Note_ID;
       card.dataset.pinned = pinned ? "true" : "false";
@@ -4134,10 +4129,6 @@ function renderWorkspace() {
       card.dataset.reminderUrgent = isCardReminderUrgent ? "true" : "false";
       card.dataset.reminderDue = isCardReminderDue ? "true" : "false";
       card.dataset.shared = isActivelyShared ? "true" : "false";
-      card.dataset.expanded = isExpanded ? "true" : "false";
-      if (isExpanded) {
-        card.classList.add("note-card-expanded");
-      }
       if (cardBgTheme && cardBgTheme.key !== "none" && cardBgTheme.url) {
         const isLightCardBg = cardBgTheme.isLightSurface !== false;
         card.dataset.cardBgSurface = isLightCardBg ? "light" : "dark";
@@ -4194,7 +4185,7 @@ function renderWorkspace() {
       }
 
       const inner = document.createElement("div");
-      inner.className = "p-3.5 sm:p-4 flex flex-col justify-between flex-1 min-h-0 overflow-hidden gap-3" + (isTrash ? "" : " cursor-pointer");
+      inner.className = "p-3.5 sm:p-4 flex flex-col justify-between flex-1 min-h-0 overflow-hidden gap-3 cursor-pointer";
       if (!isTrash) {
         bindNoteCardSelectionGestures(card, note.Note_ID);
         inner.addEventListener("click", (e) => {
@@ -4210,8 +4201,16 @@ function renderWorkspace() {
             return;
           }
           if (e.target && e.target.closest("button, a, input, textarea, select, .drag-handle")) return;
-          if (window.getSelection && String(window.getSelection()).trim().length > 0) return;
-          openEditModal(note, { mode: "edit" });
+          if (hasTextSelectionInCard(card)) return;
+          const liveNote = notes.find((x) => x.Note_ID === note.Note_ID) || note;
+          openEditModal(liveNote, { mode: "edit" });
+        });
+      } else {
+        inner.addEventListener("click", (e) => {
+          if (e.target && e.target.closest("button, a, input, textarea, select, .drag-handle")) return;
+          if (hasTextSelectionInCard(card)) return;
+          const liveNote = notes.find((x) => x.Note_ID === note.Note_ID) || note;
+          openEditModal(liveNote, { mode: "view" });
         });
       }
 
@@ -4293,8 +4292,7 @@ function renderWorkspace() {
         thumbImg.src = cardThumbSrc;
         thumbImg.alt = cardImgAtts[0].name || "Attached image";
         thumbImg.className = "w-full h-28 object-cover block";
-        thumbImg.onload = () => { syncNoteCardExpandToggles(); };
-        thumbImg.onerror = () => { thumbWrap.remove(); syncNoteCardExpandToggles(); };
+        thumbImg.onerror = () => { thumbWrap.remove(); };
         thumbWrap.appendChild(thumbImg);
         top.appendChild(thumbWrap);
       }
@@ -4302,8 +4300,7 @@ function renderWorkspace() {
       if (note.Content) {
         const bodyEl = document.createElement("div");
         bodyEl.className =
-          "note-body-formatted mt-2 text-xs sm:text-[13px] text-slate-300/90 whitespace-pre-wrap break-words leading-relaxed" +
-          (isExpanded ? "" : " note-card-body-clamp") +
+          "note-body-formatted mt-2 text-xs sm:text-[13px] text-slate-300/90 whitespace-pre-wrap break-words leading-relaxed note-card-body-clamp" +
           (cardThumbSrc ? " has-thumb" : "");
         renderFormattedContent(bodyEl, note.Content);
         top.appendChild(bodyEl);
@@ -4355,9 +4352,6 @@ function renderWorkspace() {
         }
 
         inner.appendChild(top);
-        if (note.Content) {
-          inner.appendChild(createCardExpandButton(note, card, isExpanded));
-        }
         if (foot.childNodes.length > 0) {
           inner.appendChild(foot);
         }
@@ -4440,9 +4434,6 @@ function renderWorkspace() {
         if (countdownEl) trashFoot.appendChild(countdownEl);
         trashFoot.appendChild(btnRow);
         inner.appendChild(top);
-        if (note.Content) {
-          inner.appendChild(createCardExpandButton(note, card, isExpanded));
-        }
         inner.appendChild(trashFoot);
       }
 
@@ -4452,126 +4443,10 @@ function renderWorkspace() {
       };
     });
     reconcileGridCards(grid, cardEntries);
-    syncNoteCardExpandToggles(grid);
   }
 
   syncSelectionStateWithNotes();
   setupSortable(showDragHandle && selectedNoteIds.size === 0);
-}
-
-function createCardExpandButton(note, card, isExpanded) {
-  const expandBtn = document.createElement("button");
-  expandBtn.type = "button";
-  expandBtn.dataset.expandToggle = "true";
-  expandBtn.className =
-    "note-card-expand-btn inline-flex items-center gap-1 self-start rounded-lg px-2 py-1 text-[11px] font-semibold leading-none transition-colors shrink-0 min-h-[26px]" +
-    (isExpanded ? "" : " hidden");
-  expandBtn.setAttribute("aria-expanded", isExpanded ? "true" : "false");
-  expandBtn.setAttribute(
-    "aria-label",
-    (isExpanded ? "Collapse " : "Expand ") + (note.Title || "note")
-  );
-  expandBtn.innerHTML =
-    '<span>' + (isExpanded ? "Show less" : "Show more") + '</span>' +
-    '<svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
-  expandBtn.addEventListener("click", (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    toggleNoteCardExpanded(note.Note_ID, card, note.Title || "note");
-  });
-  return expandBtn;
-}
-
-function setCardExpandButtonUI(btn, expanded, noteTitle) {
-  if (!btn) return;
-  btn.setAttribute("aria-expanded", expanded ? "true" : "false");
-  btn.setAttribute("aria-label", (expanded ? "Collapse " : "Expand ") + (noteTitle || "note"));
-  const label = btn.querySelector("span");
-  if (label) label.textContent = expanded ? "Show less" : "Show more";
-}
-
-function toggleNoteCardExpanded(noteId, card, noteTitle) {
-  if (!noteId || !card) return;
-  const nextExpanded = !expandedNoteIds.has(noteId);
-  if (nextExpanded) {
-    expandedNoteIds.add(noteId);
-  } else {
-    expandedNoteIds.delete(noteId);
-  }
-
-  card.classList.toggle("note-card-expanded", nextExpanded);
-  card.dataset.expanded = nextExpanded ? "true" : "false";
-
-  const bodyEl = card.querySelector(".note-body-formatted");
-  if (bodyEl) {
-    bodyEl.classList.toggle("note-card-body-clamp", !nextExpanded);
-  }
-
-  const expandBtn = card.querySelector(".note-card-expand-btn");
-  if (expandBtn) {
-    setCardExpandButtonUI(expandBtn, nextExpanded, noteTitle);
-    expandBtn.classList.remove("hidden");
-  }
-
-  if (card.dataset.cardSig) {
-    try {
-      const parsed = JSON.parse(card.dataset.cardSig);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        parsed[parsed.length - 1] = nextExpanded ? "1" : "0";
-        card.dataset.cardSig = JSON.stringify(parsed);
-      }
-    } catch (_) {}
-  }
-
-  if (!nextExpanded) {
-    syncNoteCardExpandToggles(document.getElementById("notes-grid"));
-  }
-}
-
-function syncNoteCardExpandToggles(grid) {
-  const targetGrid = grid || document.getElementById("notes-grid");
-  if (!targetGrid) return;
-  const measure = () => {
-    targetGrid.querySelectorAll(".note-card[data-note-id]").forEach((card) => {
-      const btn = card.querySelector(".note-card-expand-btn");
-      if (!btn) return;
-      const noteId = card.dataset.noteId || "";
-      if (expandedNoteIds.has(noteId) || card.classList.contains("note-card-expanded")) {
-        btn.classList.remove("hidden");
-        return;
-      }
-      const bodyEl = card.querySelector(".note-body-formatted");
-      const titleEl = card.querySelector(".note-card-title-clamp");
-      const topEl = btn.previousElementSibling;
-      if (!bodyEl) {
-        btn.classList.add("hidden");
-        return;
-      }
-      const bodyOverflows = bodyEl.scrollHeight > bodyEl.clientHeight + 2;
-      const topOverflows = Boolean(topEl && topEl.scrollHeight > topEl.clientHeight + 2);
-      const titleOverflows = Boolean(titleEl && titleEl.scrollHeight > titleEl.clientHeight + 2);
-      btn.classList.toggle("hidden", !(bodyOverflows || topOverflows || titleOverflows));
-    });
-  };
-  measure();
-  if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
-    window.requestAnimationFrame(measure);
-  }
-}
-
-if (typeof window !== "undefined") {
-  window.addEventListener("resize", () => {
-    if (noteCardExpandResizeTimer) window.clearTimeout(noteCardExpandResizeTimer);
-    noteCardExpandResizeTimer = window.setTimeout(() => {
-      noteCardExpandResizeTimer = null;
-      syncNoteCardExpandToggles();
-    }, 120);
-  });
-  if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
-    document.fonts.ready.then(() => {
-      syncNoteCardExpandToggles();
-    }).catch(() => {});
-  }
 }
 
 function setupSortable(enabled) {
@@ -5363,18 +5238,48 @@ function exitPublicShareScreen() {
   }
 }
 
+function hasTextSelectionInCard(card) {
+  if (!window.getSelection) return false;
+  const sel = window.getSelection();
+  if (!sel || !String(sel).trim().length) return false;
+  if (!card || !sel.anchorNode) return false;
+  return card.contains(sel.anchorNode);
+}
+
 let editModalMode = "edit";
 let editModalIsCollab = false;
+let editModalIsTrash = false;
 
 function setEditModalMode(mode) {
-  const nextMode = mode === "view" && editModalIsCollab ? "view" : "edit";
+  const nextMode = mode === "view" ? "view" : "edit";
+  const isReadOnly = nextMode === "view";
   editModalMode = nextMode;
   const modal = document.getElementById("edit-modal");
   const modalTitle = document.getElementById("edit-modal-title");
+  const titleInp = document.getElementById("edit-title");
+  const editorEl = document.getElementById("edit-content-editor");
+  const saveBtn = document.getElementById("edit-save-btn");
+  const pinBtn = document.getElementById("edit-pin-btn");
+  const bottomBar = document.getElementById("edit-bottom-bar");
+  const formatBar = document.getElementById("edit-format-toolbar");
+  const addCheckBtn = document.getElementById("edit-checklist-add-btn");
+
   if (modal) modal.dataset.mode = nextMode;
   if (modalTitle) {
-    modalTitle.textContent = editModalIsCollab ? "Shared Note" : "Edit Note";
+    modalTitle.textContent = editModalIsTrash
+      ? "Deleted Note"
+      : editModalIsCollab
+        ? (isReadOnly ? "Shared Note (View only)" : "Shared Note")
+        : (isReadOnly ? "View Note" : "Edit Note");
   }
+  if (titleInp) titleInp.readOnly = isReadOnly;
+  if (editorEl) editorEl.contentEditable = isReadOnly ? "false" : "true";
+  if (saveBtn) saveBtn.classList.toggle("hidden", isReadOnly);
+  if (pinBtn) pinBtn.classList.toggle("hidden", isReadOnly || editModalIsCollab || editModalIsTrash);
+  if (bottomBar) bottomBar.classList.toggle("hidden", isReadOnly);
+  if (isReadOnly && formatBar) formatBar.classList.add("hidden");
+  if (addCheckBtn) addCheckBtn.classList.toggle("hidden", isReadOnly);
+
   syncEditChipBar();
   syncEditFormatToolbarState();
 }
@@ -5477,7 +5382,9 @@ function syncEditArchiveButton(noteStatus, isCollab) {
 
 function openEditModal(note, options) {
   const isCollab = Boolean(note && note.sharedOwnerId);
+  const isTrashNote = Boolean(note && note.Status === "Trashed");
   editModalIsCollab = isCollab;
+  editModalIsTrash = isTrashNote;
 
   const ownerInput = document.getElementById("edit-shared-owner");
   const addMenuBtn = document.getElementById("edit-add-menu-btn");
@@ -5579,11 +5486,11 @@ function openEditModal(note, options) {
     }
   }
 
-  setEditModalMode("edit");
+  setEditModalMode(options && options.mode === "view" ? "view" : (isTrashNote ? "view" : "edit"));
   resetEditHistory();
   editInitialSnapshot = getEditNoteSnapshotKey();
 
-  if (options && options.openReminder && !isCollab) {
+  if (options && options.openReminder && !isCollab && !isTrashNote) {
     openReminderModal();
   }
 }
@@ -11477,6 +11384,7 @@ window.addEventListener("keydown", (e) => {
 });
 
 async function persistCurrentEditNote(options) {
+  if (editModalMode === "view" || editModalIsTrash) return;
   const opts = options && typeof options === "object" ? options : {};
   let noteId = document.getElementById("edit-id").value;
   const sharedOwnerId = (document.getElementById("edit-shared-owner") && document.getElementById("edit-shared-owner").value) || "";
