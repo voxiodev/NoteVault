@@ -396,6 +396,8 @@ let sharedWithMe = [];
 let ownedSharesMap = new Map();
 let activeTab = "notes"; // 'notes' | 'shared' | 'archive' | 'trash' | 'profile'
 let selectedNoteIds = new Set();
+let expandedNoteIds = new Set();
+let noteCardExpandResizeTimer = null;
 let selectionLongPressTimer = null;
 let selectionLongPressStart = null;
 let selectionSuppressClickUntil = 0;
@@ -4125,12 +4127,14 @@ function renderWorkspace() {
         showDragHandle ? "1" : "0",
         lightModeFlag,
         selectedTagsSig,
-        retentionInfo ? retentionInfo.label + "|" + retentionInfo.urgency : ""
+        retentionInfo ? retentionInfo.label + "|" + retentionInfo.urgency : "",
+        !isTrash && expandedNoteIds.has(note.Note_ID) ? "1" : "0"
       ]);
       return {
         key: cardKey,
         sig,
         build: () => {
+      const isExpanded = !isTrash && expandedNoteIds.has(note.Note_ID);
 
       const card = document.createElement("article");
       card.dataset.noteId = note.Note_ID;
@@ -4139,6 +4143,10 @@ function renderWorkspace() {
       card.dataset.reminderUrgent = isCardReminderUrgent ? "true" : "false";
       card.dataset.reminderDue = isCardReminderDue ? "true" : "false";
       card.dataset.shared = isActivelyShared ? "true" : "false";
+      card.dataset.expanded = isExpanded ? "true" : "false";
+      if (isExpanded) {
+        card.classList.add("note-card-expanded");
+      }
       if (cardBgTheme && cardBgTheme.key !== "none" && cardBgTheme.url) {
         const isLightCardBg = cardBgTheme.isLightSurface !== false;
         card.dataset.cardBgSurface = isLightCardBg ? "light" : "dark";
@@ -4302,7 +4310,8 @@ function renderWorkspace() {
       if (note.Content) {
         const bodyEl = document.createElement("div");
         bodyEl.className =
-          "note-body-formatted note-card-body-clamp mt-2 text-xs sm:text-[13px] text-slate-300/90 whitespace-pre-wrap break-words leading-relaxed" +
+          "note-body-formatted mt-2 text-xs sm:text-[13px] text-slate-300/90 whitespace-pre-wrap break-words leading-relaxed" +
+          (isExpanded ? "" : " note-card-body-clamp") +
           (cardThumbSrc ? " has-thumb" : "");
         renderFormattedContent(bodyEl, note.Content);
         top.appendChild(bodyEl);
@@ -4354,6 +4363,28 @@ function renderWorkspace() {
         }
 
         inner.appendChild(top);
+        if (note.Content) {
+          const expandBtn = document.createElement("button");
+          expandBtn.type = "button";
+          expandBtn.dataset.expandToggle = "true";
+          expandBtn.className =
+            "note-card-expand-btn inline-flex items-center gap-1 self-start rounded-lg px-1.5 py-1 -ml-1.5 text-[11px] font-semibold leading-none transition-colors shrink-0 min-h-[26px]" +
+            (isExpanded ? "" : " hidden");
+          expandBtn.setAttribute("aria-expanded", isExpanded ? "true" : "false");
+          expandBtn.setAttribute(
+            "aria-label",
+            (isExpanded ? "Collapse " : "Expand ") + (note.Title || "note")
+          );
+          expandBtn.innerHTML =
+            '<span>' + (isExpanded ? "Show less" : "Show more") + '</span>' +
+            '<svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+          expandBtn.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            toggleNoteCardExpanded(note.Note_ID, card, note.Title || "note");
+          });
+          inner.appendChild(expandBtn);
+        }
         if (foot.childNodes.length > 0) {
           inner.appendChild(foot);
         }
@@ -4445,10 +4476,94 @@ function renderWorkspace() {
       };
     });
     reconcileGridCards(grid, cardEntries);
+    syncNoteCardExpandToggles(grid);
   }
 
   syncSelectionStateWithNotes();
   setupSortable(showDragHandle && selectedNoteIds.size === 0);
+}
+
+function setCardExpandButtonUI(btn, expanded, noteTitle) {
+  if (!btn) return;
+  btn.setAttribute("aria-expanded", expanded ? "true" : "false");
+  btn.setAttribute("aria-label", (expanded ? "Collapse " : "Expand ") + (noteTitle || "note"));
+  const label = btn.querySelector("span");
+  if (label) label.textContent = expanded ? "Show less" : "Show more";
+}
+
+function toggleNoteCardExpanded(noteId, card, noteTitle) {
+  if (!noteId || !card) return;
+  const nextExpanded = !expandedNoteIds.has(noteId);
+  if (nextExpanded) {
+    expandedNoteIds.add(noteId);
+  } else {
+    expandedNoteIds.delete(noteId);
+  }
+
+  card.classList.toggle("note-card-expanded", nextExpanded);
+  card.dataset.expanded = nextExpanded ? "true" : "false";
+
+  const bodyEl = card.querySelector(".note-body-formatted");
+  if (bodyEl) {
+    bodyEl.classList.toggle("note-card-body-clamp", !nextExpanded);
+  }
+
+  const expandBtn = card.querySelector(".note-card-expand-btn");
+  if (expandBtn) {
+    setCardExpandButtonUI(expandBtn, nextExpanded, noteTitle);
+    expandBtn.classList.remove("hidden");
+  }
+
+  if (card.dataset.cardSig) {
+    try {
+      const parsed = JSON.parse(card.dataset.cardSig);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        parsed[parsed.length - 1] = nextExpanded ? "1" : "0";
+        card.dataset.cardSig = JSON.stringify(parsed);
+      }
+    } catch (_) {}
+  }
+
+  if (!nextExpanded) {
+    syncNoteCardExpandToggles(document.getElementById("notes-grid"));
+  }
+}
+
+function syncNoteCardExpandToggles(grid) {
+  const targetGrid = grid || document.getElementById("notes-grid");
+  if (!targetGrid) return;
+  const measure = () => {
+    targetGrid.querySelectorAll(".note-card[data-note-id]").forEach((card) => {
+      const btn = card.querySelector(".note-card-expand-btn");
+      if (!btn) return;
+      const noteId = card.dataset.noteId || "";
+      if (expandedNoteIds.has(noteId) || card.classList.contains("note-card-expanded")) {
+        btn.classList.remove("hidden");
+        return;
+      }
+      const bodyEl = card.querySelector(".note-body-formatted");
+      if (!bodyEl) {
+        btn.classList.add("hidden");
+        return;
+      }
+      const overflows = bodyEl.scrollHeight > bodyEl.clientHeight + 2;
+      btn.classList.toggle("hidden", !overflows);
+    });
+  };
+  measure();
+  if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+    window.requestAnimationFrame(measure);
+  }
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("resize", () => {
+    if (noteCardExpandResizeTimer) window.clearTimeout(noteCardExpandResizeTimer);
+    noteCardExpandResizeTimer = window.setTimeout(() => {
+      noteCardExpandResizeTimer = null;
+      syncNoteCardExpandToggles();
+    }, 120);
+  });
 }
 
 function setupSortable(enabled) {

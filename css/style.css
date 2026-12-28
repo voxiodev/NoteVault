@@ -70,6 +70,40 @@ body,
   }
 }
 
+#notes-grid .note-card.note-card-expanded {
+  max-height: none;
+}
+
+.note-card-expand-btn {
+  color: #a5b4fc;
+}
+
+.note-card-expand-btn.hidden {
+  display: none !important;
+}
+
+.note-card-expand-btn:hover {
+  background-color: rgba(99, 102, 241, 0.18);
+  color: #e0e7ff;
+}
+
+.note-card-expand-btn svg {
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.note-card.note-card-expanded .note-card-expand-btn svg {
+  transform: rotate(180deg);
+}
+
+html.light-mode .note-card-expand-btn {
+  color: #4338ca;
+}
+
+html.light-mode .note-card-expand-btn:hover {
+  background-color: rgba(79, 70, 229, 0.1);
+  color: #312e81;
+}
+
 .note-card-title-clamp {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -1940,6 +1974,16 @@ html.light-mode .note-card[data-card-bg-surface="light"] .pinned-kicker {
   color: #b45309 !important;
 }
 
+.note-card[data-card-bg-surface="light"] .note-card-expand-btn,
+html.light-mode .note-card[data-card-bg-surface="light"] .note-card-expand-btn {
+  color: #3730a3 !important;
+}
+
+.note-card[data-card-bg-surface="light"] .note-card-expand-btn:hover,
+html.light-mode .note-card[data-card-bg-surface="light"] .note-card-expand-btn:hover {
+  background-color: rgba(15, 23, 42, 0.08) !important;
+}
+
 .note-card[data-card-bg-surface="dark"] .note-card-title-clamp,
 html.light-mode .note-card[data-card-bg-surface="dark"] .note-card-title-clamp {
   color: #f8fafc !important;
@@ -1962,6 +2006,16 @@ html.light-mode .note-card[data-card-bg-surface="dark"] .note-shared-indicator {
 
 .note-card[data-card-bg-surface="dark"] .note-shared-indicator:hover,
 html.light-mode .note-card[data-card-bg-surface="dark"] .note-shared-indicator:hover {
+  background-color: rgba(255, 255, 255, 0.16) !important;
+}
+
+.note-card[data-card-bg-surface="dark"] .note-card-expand-btn,
+html.light-mode .note-card[data-card-bg-surface="dark"] .note-card-expand-btn {
+  color: #e0e7ff !important;
+}
+
+.note-card[data-card-bg-surface="dark"] .note-card-expand-btn:hover,
+html.light-mode .note-card[data-card-bg-surface="dark"] .note-card-expand-btn:hover {
   background-color: rgba(255, 255, 255, 0.16) !important;
 }
 

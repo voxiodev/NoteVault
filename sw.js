@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v139";
+const CACHE_VERSION = "v141";
 const SHELL_CACHE = `sheetkeep-shell-${CACHE_VERSION}`;
 const STATIC_CACHE = `sheetkeep-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `sheetkeep-runtime-${CACHE_VERSION}`;
@@ -7,15 +7,15 @@ const ACTIVE_CACHES = [SHELL_CACHE, STATIC_CACHE, RUNTIME_CACHE];
 const RELATIVE_SHELL_ASSETS = [
   "./",
   "./index.html",
-  "./manifest.json?v=139",
-  "./css/tailwind.css?v=139",
-  "./css/style.css?v=139",
-  "./js/auth-session.js?v=139",
-  "./js/pwa.js?v=139",
-  "./js/workspace-utils.js?v=139",
-  "./js/note-backgrounds.js?v=139",
-  "./js/drive-upload.js?v=139",
-  "./js/script.js?v=139",
+  "./manifest.json?v=140",
+  "./css/tailwind.css?v=140",
+  "./css/style.css?v=141",
+  "./js/auth-session.js?v=140",
+  "./js/pwa.js?v=140",
+  "./js/workspace-utils.js?v=140",
+  "./js/note-backgrounds.js?v=140",
+  "./js/drive-upload.js?v=140",
+  "./js/script.js?v=140",
   "./apple-touch-icon.png",
   "./icons/notevault-icon.svg",
   "./icons/icon-192.png",
@@ -245,7 +245,7 @@ self.addEventListener("fetch", (event) => {
   // 2. Network-First for manifest.json so PWA name and icons stay fresh
   if (url.origin === self.location.origin && url.pathname.endsWith("/manifest.json")) {
     event.respondWith(
-      networkFirst(request, SHELL_CACHE, resolveScopeAsset("./manifest.json?v=139"), true)
+      networkFirst(request, SHELL_CACHE, resolveScopeAsset("./manifest.json?v=140"), true)
     );
     return;
   }
