@@ -55,7 +55,8 @@ const {
   clampAvatarCropOffset,
   computeAvatarCropSourceRect,
   computeAvatarPinchZoom,
-  resolveAuthoritativeProfileFields
+  resolveAuthoritativeProfileFields,
+  computeNextLightboxZoom
 } = require("../js/workspace-utils.js");
 
 test("formatStorageBytes formats bytes, KB, and MB cleanly", () => {
@@ -1148,6 +1149,20 @@ test("resolveAuthoritativeProfileFields prevents stale localStorage prefs from o
   assert.equal(steadyRes.changed, false);
   assert.equal(steadyRes.prefsChanged, false);
 });
+
+test("computeNextLightboxZoom steps, toggles, resets, and clamps scale cleanly", () => {
+  assert.equal(computeNextLightboxZoom(1, "in", 1, 3), 1.5);
+  assert.equal(computeNextLightboxZoom(1.5, "in", 1, 3), 2);
+  assert.equal(computeNextLightboxZoom(2.8, "in", 1, 3), 3);
+  assert.equal(computeNextLightboxZoom(1.5, "out", 1, 3), 1);
+  assert.equal(computeNextLightboxZoom(1, "out", 1, 3), 1);
+  assert.equal(computeNextLightboxZoom(1, "toggle", 1, 3), 2);
+  assert.equal(computeNextLightboxZoom(2, "toggle", 1, 3), 1);
+  assert.equal(computeNextLightboxZoom(2.5, "reset", 1, 3), 1);
+  assert.equal(computeNextLightboxZoom(1, 5, 1, 3), 3);
+  assert.equal(computeNextLightboxZoom(2, 0.2, 1, 3), 1);
+});
+
 
 
 

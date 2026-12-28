@@ -2334,7 +2334,51 @@ function syncProfileIdentityUI(options) {
   session.fullName = displayName;
 
   const initials = getInitials(displayName);
-  document.getElementById("sidebar-avatar").textContent = initials;
+  const resolvedAvatar = getSafeImageSrc(resolved.avatarUrl || "");
+
+  const sidebarAvatarBox = document.getElementById("sidebar-avatar");
+  const sidebarAvatarInitialsEl = document.getElementById("sidebar-avatar-initials");
+  const sidebarAvatarImgEl = document.getElementById("sidebar-avatar-img");
+  if (sidebarAvatarInitialsEl) {
+    sidebarAvatarInitialsEl.textContent = initials;
+  } else if (sidebarAvatarBox) {
+    sidebarAvatarBox.textContent = initials;
+  }
+  const setSidebarAvatarFallback = () => {
+    if (sidebarAvatarImgEl) {
+      sidebarAvatarImgEl.removeAttribute("src");
+      sidebarAvatarImgEl.classList.add("hidden");
+    }
+    if (sidebarAvatarInitialsEl) sidebarAvatarInitialsEl.classList.remove("hidden");
+    if (sidebarAvatarBox) {
+      sidebarAvatarBox.classList.remove("has-photo");
+      sidebarAvatarBox.removeAttribute("role");
+      sidebarAvatarBox.removeAttribute("tabindex");
+      sidebarAvatarBox.removeAttribute("aria-label");
+      sidebarAvatarBox.removeAttribute("title");
+      sidebarAvatarBox.setAttribute("aria-hidden", "true");
+    }
+  };
+  if (sidebarAvatarImgEl) {
+    if (resolvedAvatar) {
+      sidebarAvatarImgEl.referrerPolicy = "no-referrer";
+      sidebarAvatarImgEl.onerror = setSidebarAvatarFallback;
+      sidebarAvatarImgEl.src = resolvedAvatar;
+      sidebarAvatarImgEl.alt = (displayName || "User") + " profile photo";
+      sidebarAvatarImgEl.classList.remove("hidden");
+      if (sidebarAvatarInitialsEl) sidebarAvatarInitialsEl.classList.add("hidden");
+      if (sidebarAvatarBox) {
+        sidebarAvatarBox.classList.add("has-photo");
+        sidebarAvatarBox.setAttribute("role", "button");
+        sidebarAvatarBox.setAttribute("tabindex", "0");
+        sidebarAvatarBox.setAttribute("aria-label", "Zoom profile photo");
+        sidebarAvatarBox.setAttribute("title", "Click to zoom profile photo");
+        sidebarAvatarBox.removeAttribute("aria-hidden");
+      }
+    } else {
+      setSidebarAvatarFallback();
+    }
+  }
   document.getElementById("sidebar-fullname").textContent = displayName;
   document.getElementById("sidebar-email").textContent = session.email || "";
 
@@ -2347,21 +2391,28 @@ function syncProfileIdentityUI(options) {
     if (avatarBox) avatarBox.textContent = initials;
   }
   if (avatarImgEl) {
-    const savedAvatar = getSafeImageSrc(resolved.avatarUrl || "");
-    if (savedAvatar) {
+    const clearProfileImgAttrs = () => {
+      avatarImgEl.removeAttribute("src");
+      avatarImgEl.classList.add("hidden");
+      avatarImgEl.removeAttribute("role");
+      avatarImgEl.removeAttribute("tabindex");
+      avatarImgEl.removeAttribute("aria-label");
+      avatarImgEl.removeAttribute("title");
+      if (avatarInitialsEl) avatarInitialsEl.classList.remove("hidden");
+    };
+    if (resolvedAvatar) {
       avatarImgEl.referrerPolicy = "no-referrer";
-      avatarImgEl.onerror = () => {
-        avatarImgEl.removeAttribute("src");
-        avatarImgEl.classList.add("hidden");
-        if (avatarInitialsEl) avatarInitialsEl.classList.remove("hidden");
-      };
-      avatarImgEl.src = savedAvatar;
+      avatarImgEl.onerror = clearProfileImgAttrs;
+      avatarImgEl.src = resolvedAvatar;
+      avatarImgEl.alt = (displayName || "User") + " profile photo";
+      avatarImgEl.setAttribute("role", "button");
+      avatarImgEl.setAttribute("tabindex", "0");
+      avatarImgEl.setAttribute("aria-label", "Zoom profile photo");
+      avatarImgEl.setAttribute("title", "Click to zoom profile photo");
       avatarImgEl.classList.remove("hidden");
       if (avatarInitialsEl) avatarInitialsEl.classList.add("hidden");
     } else {
-      avatarImgEl.removeAttribute("src");
-      avatarImgEl.classList.add("hidden");
-      if (avatarInitialsEl) avatarInitialsEl.classList.remove("hidden");
+      clearProfileImgAttrs();
     }
   }
 
@@ -6339,6 +6390,45 @@ if (deskNavArchive) deskNavArchive.addEventListener("click", () => setWorkspaceT
 document.getElementById("desk-nav-trash").addEventListener("click", () => setWorkspaceTab("trash"));
 document.getElementById("desk-nav-profile").addEventListener("click", () => setWorkspaceTab("profile"));
 document.getElementById("sidebar-profile-card").addEventListener("click", () => setWorkspaceTab("profile"));
+const sidebarAvatarEl = document.getElementById("sidebar-avatar");
+if (sidebarAvatarEl) {
+  const handleSidebarAvatarZoom = (e) => {
+    const imgEl = document.getElementById("sidebar-avatar-img");
+    const safeSrc =
+      imgEl && !imgEl.classList.contains("hidden")
+        ? getSafeImageSrc(imgEl.getAttribute("src") || "")
+        : "";
+    if (!safeSrc) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const displayName = (session && session.fullName) ? String(session.fullName).trim() : "Profile photo";
+    openImageLightbox({ name: displayName, isProfileAvatar: true }, safeSrc);
+  };
+  sidebarAvatarEl.addEventListener("click", handleSidebarAvatarZoom);
+  sidebarAvatarEl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      handleSidebarAvatarZoom(e);
+    }
+  });
+}
+const profileAvatarImgZoomEl = document.getElementById("profile-avatar-img");
+if (profileAvatarImgZoomEl) {
+  const handleProfileAvatarZoom = (e) => {
+    if (profileAvatarImgZoomEl.classList.contains("hidden")) return;
+    const safeSrc = getSafeImageSrc(profileAvatarImgZoomEl.getAttribute("src") || "");
+    if (!safeSrc) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const displayName = (session && session.fullName) ? String(session.fullName).trim() : "Profile photo";
+    openImageLightbox({ name: displayName, isProfileAvatar: true }, safeSrc);
+  };
+  profileAvatarImgZoomEl.addEventListener("click", handleProfileAvatarZoom);
+  profileAvatarImgZoomEl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      handleProfileAvatarZoom(e);
+    }
+  });
+}
 let pendingNewFabNoteId = "";
 function openNewNoteComposer() {
   if (activeTab !== "notes") setWorkspaceTab("notes");
@@ -8070,15 +8160,76 @@ async function attachFilesToCurrentNote(fileList, _preferCloud, mediaKind) {
   }
 }
 
+let lightboxZoomScale = 1;
+const LIGHTBOX_ZOOM_MIN = 1;
+const LIGHTBOX_ZOOM_MAX = 3;
+
+function updateLightboxZoomUI() {
+  const img = document.getElementById("lightbox-img");
+  const label = document.getElementById("lightbox-zoom-label");
+  const zoomInBtn = document.getElementById("lightbox-zoom-in-btn");
+  const zoomOutBtn = document.getElementById("lightbox-zoom-out-btn");
+  if (img) {
+    img.style.transform = "scale(" + lightboxZoomScale + ")";
+    img.style.transformOrigin = "center center";
+    const isZoomed = lightboxZoomScale > LIGHTBOX_ZOOM_MIN + 0.05;
+    img.classList.toggle("cursor-zoom-out", isZoomed);
+    img.classList.toggle("cursor-zoom-in", !isZoomed);
+  }
+  if (label) {
+    label.textContent = Math.round(lightboxZoomScale * 100) + "%";
+  }
+  if (zoomOutBtn) {
+    zoomOutBtn.disabled = lightboxZoomScale <= LIGHTBOX_ZOOM_MIN + 0.01;
+  }
+  if (zoomInBtn) {
+    zoomInBtn.disabled = lightboxZoomScale >= LIGHTBOX_ZOOM_MAX - 0.01;
+  }
+}
+
+function setLightboxZoom(actionOrScale) {
+  lightboxZoomScale =
+    window.SheetKeepUtils && typeof window.SheetKeepUtils.computeNextLightboxZoom === "function"
+      ? window.SheetKeepUtils.computeNextLightboxZoom(
+          lightboxZoomScale,
+          actionOrScale,
+          LIGHTBOX_ZOOM_MIN,
+          LIGHTBOX_ZOOM_MAX
+        )
+      : (() => {
+          let next = lightboxZoomScale;
+          if (actionOrScale === "in") next += 0.5;
+          else if (actionOrScale === "out") next -= 0.5;
+          else if (actionOrScale === "toggle") next = lightboxZoomScale > 1.05 ? 1 : 2;
+          else if (actionOrScale === "reset") next = 1;
+          else if (typeof actionOrScale === "number" && Number.isFinite(actionOrScale)) next = actionOrScale;
+          return Math.max(LIGHTBOX_ZOOM_MIN, Math.min(LIGHTBOX_ZOOM_MAX, Number(next.toFixed(2))));
+        })();
+  updateLightboxZoomUI();
+}
+
+function closeImageLightbox() {
+  const modal = document.getElementById("image-lightbox-modal");
+  if (modal) modal.classList.add("hidden");
+  setLightboxZoom("reset");
+}
+
 function openImageLightbox(att, srcUrl) {
   const modal = document.getElementById("image-lightbox-modal");
   const img = document.getElementById("lightbox-img");
   const cap = document.getElementById("lightbox-caption");
   if (!modal || !img) return;
   const resolvedSrc = getSafeImageSrc(srcUrl || getAttachmentPermanentSrc(att) || "");
+  if (!resolvedSrc) return;
+  const isProfileAvatar = Boolean(att && att.isProfileAvatar);
   img.referrerPolicy = "no-referrer";
   img.src = resolvedSrc;
-  if (cap) cap.textContent = att.name || "Attachment";
+  img.alt = (att && att.name) || (isProfileAvatar ? "Profile photo" : "Note attachment preview");
+  img.className = isProfileAvatar
+    ? "w-[260px] h-[260px] sm:w-[340px] sm:h-[340px] rounded-full object-cover ring-2 ring-white/20 shadow-2xl transition-transform duration-200 ease-out cursor-zoom-in select-none"
+    : "max-h-full max-w-full rounded-xl object-contain transition-transform duration-200 ease-out cursor-zoom-in select-none";
+  if (cap) cap.textContent = (att && att.name) || (isProfileAvatar ? "Profile photo" : "Attachment");
+  setLightboxZoom("reset");
   modal.classList.remove("hidden");
 }
 
@@ -8815,8 +8966,35 @@ function duplicateCurrentEditNote() {
   if (helpOk) helpOk.addEventListener("click", () => document.getElementById("help-feedback-modal").classList.add("hidden"));
 
   // Lightbox modal
+  const lbModal = document.getElementById("image-lightbox-modal");
   const lbClose = document.getElementById("lightbox-close-btn");
-  if (lbClose) lbClose.addEventListener("click", () => document.getElementById("image-lightbox-modal").classList.add("hidden"));
+  const lbZoomIn = document.getElementById("lightbox-zoom-in-btn");
+  const lbZoomOut = document.getElementById("lightbox-zoom-out-btn");
+  const lbStage = document.getElementById("lightbox-stage");
+  const lbImg = document.getElementById("lightbox-img");
+  if (lbClose) lbClose.addEventListener("click", closeImageLightbox);
+  if (lbZoomIn) lbZoomIn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    setLightboxZoom("in");
+  });
+  if (lbZoomOut) lbZoomOut.addEventListener("click", (e) => {
+    e.stopPropagation();
+    setLightboxZoom("out");
+  });
+  if (lbImg) lbImg.addEventListener("click", (e) => {
+    e.stopPropagation();
+    setLightboxZoom("toggle");
+  });
+  if (lbStage) {
+    lbStage.addEventListener("click", (e) => {
+      if (e.target === lbStage) closeImageLightbox();
+    });
+    lbStage.addEventListener("wheel", (e) => {
+      if (!lbModal || lbModal.classList.contains("hidden")) return;
+      e.preventDefault();
+      setLightboxZoom(e.deltaY < 0 ? "in" : "out");
+    }, { passive: false });
+  }
 
   // Confirm delete attachment modal
   const delCancel = document.getElementById("delete-drive-cancel-btn");
@@ -11518,7 +11696,11 @@ window.addEventListener("keydown", (e) => {
     });
     if (openSubModal) {
       if (openSubModal === "recording-modal") stopRecordingCleanup();
-      document.getElementById(openSubModal).classList.add("hidden");
+      if (openSubModal === "image-lightbox-modal") {
+        closeImageLightbox();
+      } else {
+        document.getElementById(openSubModal).classList.add("hidden");
+      }
       return;
     }
     closeEditModal();

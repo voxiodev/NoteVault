@@ -3913,3 +3913,45 @@ body.note-selection-active .desk-new-note-fab {
     padding-bottom: 28px;
   }
 }
+
+/* ===== Sidebar Profile Avatar Photo & Lightbox Zoom ===== */
+#sidebar-avatar.has-photo {
+  cursor: zoom-in;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.16), 0 6px 14px rgba(15, 23, 42, 0.35);
+}
+
+#sidebar-avatar.has-photo:hover {
+  transform: scale(1.07);
+}
+
+#profile-avatar-img:not(.hidden) {
+  cursor: zoom-in;
+}
+
+html.light-mode #sidebar-avatar.has-photo {
+  box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.25), 0 6px 14px rgba(15, 23, 42, 0.16);
+}
+
+@keyframes lightboxZoomIn {
+  from {
+    opacity: 0;
+    transform: scale(0.76);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+#image-lightbox-modal:not(.hidden) #lightbox-stage {
+  animation: lightboxZoomIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #image-lightbox-modal:not(.hidden) #lightbox-stage {
+    animation: none;
+  }
+  #sidebar-avatar.has-photo:hover {
+    transform: none;
+  }
+}

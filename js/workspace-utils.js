@@ -1679,6 +1679,23 @@
     };
   }
 
+  function computeNextLightboxZoom(currentScale, actionOrScale, minScale, maxScale) {
+    const lo = Number.isFinite(Number(minScale)) && Number(minScale) > 0 ? Number(minScale) : 1;
+    const hi = Number.isFinite(Number(maxScale)) && Number(maxScale) >= lo ? Number(maxScale) : 3;
+    const curRaw = Number(currentScale);
+    const cur = Number.isFinite(curRaw) ? Math.max(lo, Math.min(hi, curRaw)) : lo;
+    let next = cur;
+    if (typeof actionOrScale === "string") {
+      if (actionOrScale === "in") next = cur + 0.5;
+      else if (actionOrScale === "out") next = cur - 0.5;
+      else if (actionOrScale === "toggle") next = cur > lo + 0.05 ? lo : Math.min(hi, 2);
+      else if (actionOrScale === "reset") next = lo;
+    } else if (typeof actionOrScale === "number" && Number.isFinite(actionOrScale)) {
+      next = actionOrScale;
+    }
+    return Number(Math.max(lo, Math.min(hi, next)).toFixed(2));
+  }
+
   return {
     DEFAULT_STORAGE_QUOTA_BYTES: DEFAULT_STORAGE_QUOTA_BYTES,
     TRASH_RETENTION_DAYS: TRASH_RETENTION_DAYS,
@@ -1760,6 +1777,7 @@
     clampAvatarCropOffset: clampAvatarCropOffset,
     computeAvatarCropSourceRect: computeAvatarCropSourceRect,
     computeAvatarPinchZoom: computeAvatarPinchZoom,
-    resolveAuthoritativeProfileFields: resolveAuthoritativeProfileFields
+    resolveAuthoritativeProfileFields: resolveAuthoritativeProfileFields,
+    computeNextLightboxZoom: computeNextLightboxZoom
   };
 });
