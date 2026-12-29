@@ -618,8 +618,8 @@
           </svg>
         </div>
 
-        <h2 id="story-heading" class="story-heading display">Start your note-taking<br />journey.</h2>
-        <p id="story-subtext" class="story-subtext">Create a free account to keep your<br />ideas organized and safe.</p>
+        <h2 id="story-heading" class="story-heading display">Capture your thoughts,<br />anywhere.</h2>
+        <p id="story-subtext" class="story-subtext">Organize your notes, ideas, and tasks<br />in one secure place.</p>
       </div>
 
       <div aria-hidden="true"></div>
@@ -659,12 +659,12 @@
         </div>
 
         <div class="heading-block">
-          <h1 id="view-title" class="card-title display">Create an Account</h1>
-          <p id="view-subtitle" class="card-subtitle">Sign up to start saving your notes</p>
+          <h1 id="view-title" class="card-title display">Welcome to NoteVault</h1>
+          <p id="view-subtitle" class="card-subtitle"><span class="desktop-only-inline">Sign in to your account</span><span class="mobile-only-inline">Sign in to access your notes</span></p>
         </div>
 
-        <!-- VIEW A: 2-STEP SIGN UP + MANDATORY EMAIL OTP (DEFAULT LANDING VIEW) -->
-        <form id="signup-form" class="form-stack form-compact" novalidate>
+        <!-- VIEW A: 2-STEP SIGN UP + MANDATORY EMAIL OTP (opened via "Sign Up" button) -->
+        <form id="signup-form" class="form-stack form-compact hidden" novalidate>
           <div class="field-group">
             <label for="signup-name" class="field-label">Full Name</label>
             <input id="signup-name" type="text" autocomplete="name" placeholder="Rahul Sharma" class="field-input" required />
@@ -734,8 +734,8 @@
           <p class="footer-line">Already have an account?<button type="button" class="link-btn bold" data-go="login">Login</button></p>
         </form>
 
-        <!-- VIEW B: LOGIN -->
-        <form id="login-form" class="form-stack hidden" novalidate>
+        <!-- VIEW B: LOGIN (DEFAULT LANDING VIEW) -->
+        <form id="login-form" class="form-stack" novalidate>
           <div class="field-group">
             <label for="login-email" class="field-label">
               <span class="desktop-only-inline">Email Address</span>
@@ -848,7 +848,7 @@
     </section>
   </main>
 
-  <script type="module" src="./js/firebase-store.js?v=154"></script>
+  <script type="module" src="./js/firebase-store.js?v=155"></script>
   <script>
     (function () {
       const DASHBOARD_URL = "./index.html";
@@ -942,7 +942,7 @@
           if (window.NoteVaultBackend.ready) await window.NoteVaultBackend.ready;
           return window.NoteVaultBackend;
         }
-        const mod = await import("./js/firebase-store.js?v=154");
+        const mod = await import("./js/firebase-store.js?v=155");
         const backend = (mod && (mod.NoteVaultBackend || mod.default)) || window.NoteVaultBackend;
         if (backend && backend.ready) await backend.ready;
         if (!backend) throw new Error("Firebase Firestore backend failed to load.");
@@ -1480,7 +1480,7 @@
         }
       });
 
-      // ---- Initial Boot: ?logged_out=true / ?view=login / OTP Refresh Recovery / Default Sign Up ----
+      // ---- Initial Boot: Always default to Login unless recovering an active OTP session ----
       if (isLoggedOutParam || isLoginViewParam) {
         showView("login");
       } else {
@@ -1494,7 +1494,7 @@
           showView("forgot");
           enterForgotStep2(savedOtp.email, rem);
         } else {
-          showView("signup");
+          showView("login");
         }
       }
     })();

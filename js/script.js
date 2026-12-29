@@ -738,7 +738,7 @@ async function ensureFirestoreBackend() {
     }
     return window.NoteVaultBackend;
   }
-  const mod = await import("./firebase-store.js?v=154");
+  const mod = await import("./firebase-store.js?v=155");
   const backend = (mod && (mod.NoteVaultBackend || mod.default)) || (typeof window !== "undefined" ? window.NoteVaultBackend : null);
   if (backend && backend.ready) {
     await backend.ready;
@@ -2643,7 +2643,7 @@ function showAuthScreenFallback() {
       switchAuthTab("forgot");
       enterForgotOtpStep2(recovered.email, remResend);
     } else {
-      switchAuthTab("signup");
+      switchAuthTab("login");
     }
   }
   setAuthLoading(false);
