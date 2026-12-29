@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v149";
+const CACHE_VERSION = "v153";
 const SHELL_CACHE = `sheetkeep-shell-${CACHE_VERSION}`;
 const STATIC_CACHE = `sheetkeep-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `sheetkeep-runtime-${CACHE_VERSION}`;
@@ -7,15 +7,18 @@ const ACTIVE_CACHES = [SHELL_CACHE, STATIC_CACHE, RUNTIME_CACHE];
 const RELATIVE_SHELL_ASSETS = [
   "./",
   "./index.html",
-  "./manifest.json?v=146",
-  "./css/tailwind.css?v=146",
-  "./css/style.css?v=146",
-  "./js/auth-session.js?v=146",
-  "./js/pwa.js?v=146",
-  "./js/workspace-utils.js?v=146",
-  "./js/note-backgrounds.js?v=146",
-  "./js/drive-upload.js?v=146",
-  "./js/script.js?v=146",
+  "./manifest.json?v=153",
+  "./css/tailwind.css?v=153",
+  "./css/style.css?v=153",
+  "./js/auth-session.js?v=153",
+  "./js/pwa.js?v=153",
+  "./js/workspace-utils.js?v=153",
+  "./js/note-backgrounds.js?v=153",
+  "./js/firebase-config.js?v=153",
+  "./js/firebase-backend-core.js?v=153",
+  "./js/firebase-store.js?v=153",
+  "./js/drive-upload.js?v=153",
+  "./js/script.js?v=153",
   "./apple-touch-icon.png",
   "./icons/notevault-icon.svg",
   "./icons/icon-192.png",
@@ -33,10 +36,14 @@ const EXTERNAL_STATIC_HOSTS = new Set([
   "cdn.jsdelivr.net"
 ]);
 
-// Let the browser handle Google Apps Script, Firebase Auth, Google Drive, and OneSignal natively without SW interference
+// Let the browser handle Google Apps Script, Firebase Firestore, Firebase Auth, Google Drive, and OneSignal natively without SW interference
 const BYPASS_HOSTS = new Set([
   "script.google.com",
   "script.googleusercontent.com",
+  "firestore.googleapis.com",
+  "firebase.googleapis.com",
+  "firebaseinstallations.googleapis.com",
+  "lh3.googleusercontent.com",
   "www.googleapis.com",
   "www.gstatic.com",
   "identitytoolkit.googleapis.com",
@@ -245,7 +252,7 @@ self.addEventListener("fetch", (event) => {
   // 2. Network-First for manifest.json so PWA name and icons stay fresh
   if (url.origin === self.location.origin && url.pathname.endsWith("/manifest.json")) {
     event.respondWith(
-      networkFirst(request, SHELL_CACHE, resolveScopeAsset("./manifest.json?v=146"), true)
+      networkFirst(request, SHELL_CACHE, resolveScopeAsset("./manifest.json?v=153"), true)
     );
     return;
   }

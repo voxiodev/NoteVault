@@ -979,6 +979,7 @@ html.light-mode .del-acct-otp-box.is-filled {
 
 .nv-toast-error .nv-toast-bar {
   background-color: #dc2626;
+  animation-duration: 7000ms;
 }
 
 .nv-toast-warning .nv-toast-bar {

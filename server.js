@@ -45,54 +45,78 @@ function loadPersistentSessionSecret() {
   }
 }
 
-function resolveAppsScriptUrl() {
-  if (typeof process.env.APPS_SCRIPT_URL === 'string' && process.env.APPS_SCRIPT_URL.trim()) {
-    return process.env.APPS_SCRIPT_URL.trim();
+function resolveFirebaseProjectId() {
+  if (typeof process.env.FIREBASE_PROJECT_ID === 'string' && process.env.FIREBASE_PROJECT_ID.trim()) {
+    return process.env.FIREBASE_PROJECT_ID.trim();
   }
   try {
-    const scriptSrc = fs.readFileSync(path.join(__dirname, 'js', 'script.js'), 'utf8');
-    const match = scriptSrc.match(/const\s+SCRIPT_URL\s*=\s*"([^"]+)"/);
+    const cfgSrc = fs.readFileSync(path.join(__dirname, 'js', 'firebase-config.js'), 'utf8');
+    const match = cfgSrc.match(/projectId\s*:\s*"([^"]+)"/);
     if (match && match[1]) return match[1].trim();
   } catch (_err) {}
   return '';
 }
 
 const SESSION_KEY = deriveKey(loadPersistentSessionSecret());
-const APPS_SCRIPT_URL = resolveAppsScriptUrl();
+const FIREBASE_PROJECT_ID = resolveFirebaseProjectId();
 const shareStore = createShareStore({
   filePath: path.join(DATA_DIR, 'shares.json')
 });
 
+function readFirestoreString(fields, key) {
+  const entry = fields && fields[key];
+  return entry && typeof entry.stringValue === 'string' ? entry.stringValue : '';
+}
+
 async function verifySessionWithBackend(userId, sessionToken) {
-  if (!APPS_SCRIPT_URL) {
-    return { ok: false, status: 503, message: 'Session verification backend is not configured.' };
+  if (!FIREBASE_PROJECT_ID) {
+    return { ok: false, status: 503, message: 'Firebase project ID is not configured.' };
+  }
+  const cleanUid = String(userId || '').trim();
+  const cleanTok = String(sessionToken || '').trim();
+  if (!cleanUid || !cleanTok) {
+    return { ok: false, status: 400, message: 'Missing userId or sessionToken.' };
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
   try {
-    const res = await fetch(APPS_SCRIPT_URL, {
-      method: 'POST',
-      redirect: 'follow',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({
-        action: 'check_session',
-        userId,
-        sessionToken
-      }),
+    const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(FIREBASE_PROJECT_ID)}/databases/(default)/documents/users/${encodeURIComponent(cleanUid)}`;
+    const res = await fetch(docUrl, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
       signal: controller.signal
     });
+    if (res.status === 404) {
+      return { ok: false, status: 401, message: 'Invalid session.' };
+    }
     const text = await res.text();
     let json = null;
     try { json = JSON.parse(text); } catch (_err) {}
-    if (!res.ok || !json) {
+    if (res.status === 403) {
+      return {
+        ok: false,
+        status: 503,
+        message: 'Firestore permission denied. Publish firestore.rules in Firebase Console for ' + FIREBASE_PROJECT_ID + '.'
+      };
+    }
+    if (!res.ok || !json || !json.fields) {
       return { ok: false, status: 503, message: 'Unable to verify session right now.' };
     }
-    if (json.success !== true) {
-      return { ok: false, status: 401, message: json.message || 'Invalid session.' };
+    const activeToken = readFirestoreString(json.fields, 'sessionToken');
+    if (!activeToken || activeToken !== cleanTok) {
+      return { ok: false, status: 401, message: 'Invalid or expired session.' };
     }
-    return { ok: true, data: (json.data && typeof json.data === 'object') ? json.data : {} };
+    return {
+      ok: true,
+      data: {
+        userId: cleanUid,
+        fullName: readFirestoreString(json.fields, 'fullName'),
+        email: readFirestoreString(json.fields, 'email'),
+        theme: readFirestoreString(json.fields, 'theme') === 'light' ? 'light' : 'dark'
+      }
+    };
   } catch (_err) {
-    return { ok: false, status: 503, message: 'Unable to reach authentication server.' };
+    return { ok: false, status: 503, message: 'Unable to reach authentication database.' };
   } finally {
     clearTimeout(timer);
   }

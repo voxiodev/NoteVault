@@ -730,11 +730,35 @@ function startAutoSync() {
   }, AUTO_SYNC_INTERVAL_MS);
 }
 
+async function ensureFirestoreBackend() {
+  if (typeof window !== "undefined" && window.NoteVaultBackend) {
+    if (window.NoteVaultBackend.ready) {
+      await window.NoteVaultBackend.ready;
+    }
+    return window.NoteVaultBackend;
+  }
+  const mod = await import("./firebase-store.js?v=153");
+  const backend = (mod && (mod.NoteVaultBackend || mod.default)) || (typeof window !== "undefined" ? window.NoteVaultBackend : null);
+  if (backend && backend.ready) {
+    await backend.ready;
+  }
+  if (!backend) {
+    throw new Error("Firestore backend failed to initialize.");
+  }
+  return backend;
+}
+
+function getReadableBackendErrorMessage(err, fallback) {
+  const raw = err && err.message ? String(err.message) : "";
+  if (/missing or insufficient permissions|permission-denied|permission_denied/i.test(raw)) {
+    return "Firestore permission denied. Open Firebase Console -> Firestore Database -> Rules for project notevault-250e4 and publish firestore.rules.";
+  }
+  return fallback;
+}
+
 async function apiGet(params) {
-  const url = new URL(SCRIPT_URL);
-  Object.keys(params || {}).forEach((k) => url.searchParams.set(k, params[k]));
-  const result = await fetchJsonWithTimeout(url.toString(), getGasGetFetchOptions(), 15000);
-  const data = result.json || { success: false };
+  const backend = await ensureFirestoreBackend();
+  const data = (await backend.handleApiGet(params || {})) || { success: false };
   if (shouldHandleAuthFailureForRequest(params, data)) {
     handleRemoteSessionInvalidated(data);
   }
@@ -743,67 +767,8 @@ async function apiGet(params) {
 
 async function apiPost(params) {
   const payload = params && typeof params === "object" ? params : {};
-  let requestUrl = SCRIPT_URL;
-  const subIdParam = typeof payload.last_device_id === "string" && payload.last_device_id.trim()
-    ? payload.last_device_id.trim()
-    : (typeof payload.latestDeviceId === "string" && payload.latestDeviceId.trim()
-      ? payload.latestDeviceId.trim()
-      : (typeof payload.subscriptionId === "string" ? payload.subscriptionId.trim() : ""));
-  const actionName = String(payload.action || "").trim().toLowerCase();
-  if (
-    subIdParam &&
-    (actionName === "login" ||
-      actionName === "signup" ||
-      actionName === "verify_signup_otp" ||
-      actionName === "add" ||
-      actionName === "edit" ||
-      actionName === "reminder" ||
-      actionName === "sync_subscription")
-  ) {
-    try {
-      const u = new URL(SCRIPT_URL);
-      u.searchParams.set("subscriptionId", subIdParam);
-      u.searchParams.set("latestDeviceId", subIdParam);
-      u.searchParams.set("last_device_id", subIdParam);
-      requestUrl = u.toString();
-    } catch (_e) {}
-  }
-
-  if (gasPostMode === "form") {
-    const directForm = await fetchJsonWithTimeout(
-      requestUrl,
-      getGasFormPostFetchOptions(payload),
-      15000
-    );
-    const formData = directForm.json || { success: false };
-    if (shouldHandleAuthFailureForRequest(payload, formData)) {
-      handleRemoteSessionInvalidated(formData);
-    }
-    return formData;
-  }
-
-  // Use Content-Type: text/plain;charset=utf-8 + redirect: "follow" + credentials: "omit"
-  // so browsers treat this as a CORS simple request (zero OPTIONS preflight with Apps Script).
-  const result = await fetchJsonWithTimeout(requestUrl, getGasPostFetchOptions(payload), 15000);
-  const data = result.json || { success: false };
-
-  // Backwards-compatible fallback if deployed Apps Script hasn't been updated to parse e.postData.contents yet:
-  // remember "form" for this session so every subsequent save executes in 1 fast round-trip instead of 2.
-  const errMsg = data && typeof data.message === "string" ? data.message.trim().toLowerCase() : "";
-  if (data && data.success === false && errMsg === "unsupported post action:") {
-    gasPostMode = "form";
-    const fallbackResult = await fetchJsonWithTimeout(
-      requestUrl,
-      getGasFormPostFetchOptions(payload),
-      15000
-    );
-    const fallbackData = fallbackResult.json || { success: false };
-    if (shouldHandleAuthFailureForRequest(payload, fallbackData)) {
-      handleRemoteSessionInvalidated(fallbackData);
-    }
-    return fallbackData;
-  }
-
+  const backend = await ensureFirestoreBackend();
+  const data = (await backend.handleApiPost(payload)) || { success: false };
   if (shouldHandleAuthFailureForRequest(payload, data)) {
     handleRemoteSessionInvalidated(data);
   }
@@ -1949,9 +1914,10 @@ function showNoteVaultToast(type, message) {
     }, 260);
   };
 
+  const durationMs = isError ? 7000 : 3000;
   closeBtn.addEventListener("click", dismiss);
   window.requestAnimationFrame(() => toast.classList.add("is-open"));
-  window.setTimeout(dismiss, 3000);
+  window.setTimeout(dismiss, durationMs);
 }
 
 function stopOtpResendTimer() {
@@ -5938,7 +5904,7 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
       showNoteVaultToast("error", res.message || "Incorrect password.");
     }
   } catch (err) {
-    showNoteVaultToast("error", "Unable to connect right now. Please try again.");
+    showNoteVaultToast("error", getReadableBackendErrorMessage(err, "Unable to connect right now. Please try again."));
   } finally {
     setLoginButtonLoading(false);
   }
@@ -6080,7 +6046,7 @@ async function handleSendSignupOtpRequest(isResend) {
       showNoteVaultToast("error", (res && res.message) || "Email already registered! Please login.");
     }
   } catch (err) {
-    showNoteVaultToast("error", "Unable to send OTP right now. Please try again.");
+    showNoteVaultToast("error", getReadableBackendErrorMessage(err, "Unable to send OTP right now. Please try again."));
   } finally {
     if (!isResend) setSignupButtonState("idle");
     if (resendBtn && isResend) {
@@ -6147,7 +6113,7 @@ async function handleVerifySignupOtpSubmit() {
       }
     }
   } catch (err) {
-    showNoteVaultToast("error", "Unable to verify OTP right now. Please try again.");
+    showNoteVaultToast("error", getReadableBackendErrorMessage(err, "Unable to verify OTP right now. Please try again."));
   } finally {
     if (verifyBtn) {
       verifyBtn.disabled = false;
@@ -6228,7 +6194,7 @@ async function handleSendOtpRequest(isResend) {
       showNoteVaultToast("error", (res && res.message) || "Email account not found");
     }
   } catch (err) {
-    showNoteVaultToast("error", "Unable to send OTP right now. Please try again.");
+    showNoteVaultToast("error", getReadableBackendErrorMessage(err, "Unable to send OTP right now. Please try again."));
   } finally {
     if (sendBtn) {
       sendBtn.disabled = false;
@@ -6307,7 +6273,7 @@ if (forgotFormEl) {
         }
       }
     } catch (err) {
-      showNoteVaultToast("error", "Unable to verify OTP right now. Please try again.");
+      showNoteVaultToast("error", getReadableBackendErrorMessage(err, "Unable to verify OTP right now. Please try again."));
     } finally {
       if (verifyBtn) {
         verifyBtn.disabled = false;
@@ -6368,7 +6334,7 @@ if (resetNewFormEl) {
         showNoteVaultToast("error", (res && res.message) || "Invalid or expired OTP.");
       }
     } catch (err) {
-      showNoteVaultToast("error", "Unable to update password right now. Please try again.");
+      showNoteVaultToast("error", getReadableBackendErrorMessage(err, "Unable to update password right now. Please try again."));
     } finally {
       if (btn) {
         btn.disabled = false;

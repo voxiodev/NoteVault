@@ -1,0 +1,88 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Helper validators
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() > 0 && val.size() <= maxLen;
+    }
+
+    function isOptionalString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isValidUserDoc(data) {
+      return data.keys().hasAll(['userId', 'fullName', 'email', 'username', 'passwordHash'])
+        && isNonEmptyString(data.userId, 128)
+        && isNonEmptyString(data.fullName, 120)
+        && isNonEmptyString(data.email, 160)
+        && isNonEmptyString(data.username, 30)
+        && isNonEmptyString(data.passwordHash, 256)
+        && (!('sessionToken' in data) || isOptionalString(data.sessionToken, 256))
+        && (!('avatarUrl' in data) || isOptionalString(data.avatarUrl, 512))
+        && (!('latestDeviceId' in data) || isOptionalString(data.latestDeviceId, 180));
+    }
+
+    function isValidOtpDoc(data) {
+      return data.keys().hasAll(['purpose', 'email', 'expiresAtMs', 'attempts'])
+        && data.purpose in ['signup', 'forgot_password', 'profile_email', 'delete_account']
+        && isNonEmptyString(data.email, 160)
+        && data.expiresAtMs is number
+        && data.attempts is number
+        && data.attempts >= 0
+        && data.attempts <= 10;
+    }
+
+    function isValidNoteDoc(data) {
+      return data.keys().hasAll(['Note_ID', 'User_ID', 'Status'])
+        && isNonEmptyString(data.Note_ID, 128)
+        && isNonEmptyString(data.User_ID, 128)
+        && data.Status in ['Active', 'Archived', 'Trashed']
+        && (!('Title' in data) || isOptionalString(data.Title, 500))
+        && (!('Category' in data) || isOptionalString(data.Category, 300))
+        && (!('Content' in data) || isOptionalString(data.Content, 100000))
+        && (!('Attachments' in data) || isOptionalString(data.Attachments, 20000));
+    }
+
+    function isValidShareDoc(data) {
+      return data.keys().hasAll(['shareId', 'noteId', 'ownerId'])
+        && isNonEmptyString(data.shareId, 260)
+        && isNonEmptyString(data.noteId, 128)
+        && isNonEmptyString(data.ownerId, 128)
+        && (!('publicPermission' in data) || data.publicPermission in ['view', 'edit'])
+        && (!('note' in data) || (data.note is map && !('Category' in data.note)));
+    }
+
+    // Connection probe document
+    match /test/connection {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /users/{userId} {
+      allow read: if true;
+      allow create, update: if isValidUserDoc(request.resource.data)
+        && request.resource.data.userId == userId;
+      allow delete: if true;
+    }
+
+    match /otp_verifications/{otpId} {
+      allow read: if true;
+      allow create, update: if isValidOtpDoc(request.resource.data);
+      allow delete: if true;
+    }
+
+    match /notes/{noteId} {
+      allow read: if true;
+      allow create, update: if isValidNoteDoc(request.resource.data)
+        && request.resource.data.Note_ID == noteId;
+      allow delete: if true;
+    }
+
+    match /shares/{shareId} {
+      allow read: if true;
+      allow create, update: if isValidShareDoc(request.resource.data)
+        && request.resource.data.shareId == shareId;
+      allow delete: if true;
+    }
+  }
+}

@@ -1,0 +1,112 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "NoteVault registered user profile, credentials hash, active single-device session token, and OneSignal subscription ID.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "fullName": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "username": { "type": "string" },
+        "passwordHash": { "type": "string" },
+        "sessionToken": { "type": "string" },
+        "theme": { "type": "string", "enum": ["dark", "light"] },
+        "avatarUrl": { "type": "string" },
+        "latestDeviceId": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" },
+        "failedLoginCount": { "type": "number" },
+        "loginLockedUntilMs": { "type": "number" }
+      },
+      "required": ["userId", "fullName", "email", "username", "passwordHash"]
+    },
+    "OtpVerification": {
+      "title": "OtpVerification",
+      "description": "Short-lived 5-minute OTP verification record (salted SHA-256 hash, retry counter, cooldown).",
+      "type": "object",
+      "properties": {
+        "purpose": { "type": "string", "enum": ["signup", "forgot_password", "profile_email", "delete_account"] },
+        "email": { "type": "string", "format": "email" },
+        "userId": { "type": "string" },
+        "fullName": { "type": "string" },
+        "pendingPasswordHash": { "type": "string" },
+        "theme": { "type": "string" },
+        "otpHash": { "type": "string" },
+        "attempts": { "type": "number" },
+        "expiresAtMs": { "type": "number" },
+        "resendAvailableAtMs": { "type": "number" },
+        "resetToken": { "type": "string" },
+        "resetExpiresAtMs": { "type": "number" },
+        "updatedAtMs": { "type": "number" }
+      },
+      "required": ["purpose", "email", "expiresAtMs", "attempts"]
+    },
+    "Note": {
+      "title": "Note",
+      "description": "User note document with color, background, pin state, IST reminder metadata, OneSignal subscription ID, and attachment metadata.",
+      "type": "object",
+      "properties": {
+        "Note_ID": { "type": "string" },
+        "User_ID": { "type": "string" },
+        "Title": { "type": "string" },
+        "Category": { "type": "string" },
+        "Content": { "type": "string" },
+        "Color": { "type": "string" },
+        "Background": { "type": "string" },
+        "Status": { "type": "string", "enum": ["Active", "Archived", "Trashed"] },
+        "Pinned": { "type": "boolean" },
+        "Sort_Order": { "type": "number" },
+        "Created_At": { "type": "string" },
+        "Updated_At": { "type": "string" },
+        "Trashed_At": { "type": "string" },
+        "Reminder_At": { "type": "string" },
+        "Subscription_ID": { "type": "string" },
+        "Reminder_Sent": { "type": "string" },
+        "Reminder_Error": { "type": "string" },
+        "Attachments": { "type": "string" },
+        "updatedAtMs": { "type": "number" }
+      },
+      "required": ["Note_ID", "User_ID", "Status"]
+    },
+    "Share": {
+      "title": "Share",
+      "description": "Public share link and per-user collaborator permissions for a note (excludes note labels/Category).",
+      "type": "object",
+      "properties": {
+        "shareId": { "type": "string" },
+        "noteId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "ownerEmail": { "type": "string" },
+        "publicEnabled": { "type": "boolean" },
+        "publicPermission": { "type": "string", "enum": ["view", "edit"] },
+        "publicToken": { "type": "string" },
+        "collaborators": { "type": "array" },
+        "collaboratorEmails": { "type": "array" },
+        "lastEditedBy": { "type": "string" },
+        "note": { "type": "object" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["shareId", "noteId", "ownerId"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Registered NoteVault users keyed by userId"
+    },
+    "/otp_verifications/{otpId}": {
+      "schema": { "$ref": "#/entities/OtpVerification" },
+      "description": "Temporary hashed OTP verification records"
+    },
+    "/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/Note" },
+      "description": "All user notes, reminders, and media attachment links"
+    },
+    "/shares/{shareId}": {
+      "schema": { "$ref": "#/entities/Share" },
+      "description": "Shared note permissions and label-free snapshots"
+    }
+  }
+}

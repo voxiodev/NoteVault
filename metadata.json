@@ -1,5 +1,5 @@
 {
   "name": "SheetKeep",
-  "description": "Enterprise Google Keep-style multi-user notes PWA connected to Google Sheets via Google Apps Script.",
+  "description": "Fast, private multi-user notes PWA powered by Firebase Firestore, Google Drive photo uploads, and OneSignal reminders.",
   "requestFramePermissions": []
 }
