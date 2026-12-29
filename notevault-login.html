@@ -720,7 +720,7 @@
           <div id="signup-social-block" class="social-block">
             <div class="divider" role="separator"><span>Or continue with</span></div>
 
-            <button type="button" class="google-btn" data-google>
+            <button type="button" class="google-btn" data-google aria-busy="false">
               <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
                 <path fill="#EA4335" d="M12 5.04c1.68 0 3.19.58 4.38 1.71l3.27-3.27C17.66 1.62 15.08.5 12 .5 7.42.5 3.47 3.13 1.56 6.96l3.82 2.96C6.28 7.06 8.9 5.04 12 5.04z"/>
                 <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58l3.7 2.87c2.16-1.99 3.72-4.93 3.72-8.69z"/>
@@ -763,7 +763,7 @@
 
           <div class="divider" role="separator"><span>Or continue with</span></div>
 
-          <button type="button" class="google-btn" data-google>
+          <button type="button" class="google-btn" data-google aria-busy="false">
             <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
               <path fill="#EA4335" d="M12 5.04c1.68 0 3.19.58 4.38 1.71l3.27-3.27C17.66 1.62 15.08.5 12 .5 7.42.5 3.47 3.13 1.56 6.96l3.82 2.96C6.28 7.06 8.9 5.04 12 5.04z"/>
               <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58l3.7 2.87c2.16-1.99 3.72-4.93 3.72-8.69z"/>
@@ -848,7 +848,7 @@
     </section>
   </main>
 
-  <script type="module" src="./js/firebase-store.js?v=153"></script>
+  <script type="module" src="./js/firebase-store.js?v=154"></script>
   <script>
     (function () {
       const DASHBOARD_URL = "./index.html";
@@ -942,7 +942,7 @@
           if (window.NoteVaultBackend.ready) await window.NoteVaultBackend.ready;
           return window.NoteVaultBackend;
         }
-        const mod = await import("./js/firebase-store.js?v=153");
+        const mod = await import("./js/firebase-store.js?v=154");
         const backend = (mod && (mod.NoteVaultBackend || mod.default)) || window.NoteVaultBackend;
         if (backend && backend.ready) await backend.ready;
         if (!backend) throw new Error("Firebase Firestore backend failed to load.");
@@ -1222,10 +1222,59 @@
         });
       });
 
-      // Continue with Google -> amber warning toast (never a dead button)
-      document.querySelectorAll("[data-google]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          showToast("warning", "Google Sign-In coming soon! Please use Email & Password.");
+      // Continue with Google -> real Firebase Authentication (GoogleAuthProvider + signInWithPopup)
+      const googleButtons = Array.from(document.querySelectorAll("[data-google]"));
+      const googleBtnDefaultMarkup = new Map(googleButtons.map((b) => [b, b.innerHTML]));
+      let googleAuthInFlight = false;
+
+      function setGoogleBtnsLoading(activeBtn, isLoading) {
+        googleButtons.forEach((b) => {
+          const isActive = isLoading && b === activeBtn;
+          b.disabled = Boolean(isLoading);
+          b.setAttribute("aria-busy", isActive ? "true" : "false");
+          if (isActive) {
+            b.innerHTML = '<span class="btn-spinner" aria-hidden="true"></span><span>Signing in with Google...</span>';
+          } else {
+            b.innerHTML = googleBtnDefaultMarkup.get(b) || "<span>Continue with Google</span>";
+          }
+        });
+      }
+
+      googleButtons.forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          if (googleAuthInFlight) return;
+          googleAuthInFlight = true;
+          setGoogleBtnsLoading(btn, true);
+          try {
+            const backend =
+              window.NoteVaultBackend && typeof window.NoteVaultBackend.signInWithGooglePopup === "function"
+                ? window.NoteVaultBackend
+                : await getFirestoreBackend();
+            if (!backend || typeof backend.signInWithGooglePopup !== "function") {
+              showToast("error", "Google Sign-In is still loading. Please try again in a moment.");
+              return;
+            }
+            const res = await backend.signInWithGooglePopup({ theme: "light" });
+            if (res && res.success && res.data) {
+              clearOtpState();
+              try { localStorage.setItem(SESSION_KEY, JSON.stringify(res.data)); } catch (e) {}
+              try { localStorage.setItem("sheetkeep_auth_session", JSON.stringify(res.data)); } catch (e) {}
+              showToast(
+                "success",
+                res.data.isNewUser
+                  ? "Account created with Google — Redirecting to your notes..."
+                  : "Signed in with Google — Redirecting to your notes..."
+              );
+              setTimeout(() => window.location.replace(DASHBOARD_URL), 550);
+            } else {
+              showToast("error", (res && res.message) || "Google Sign-In failed. Please try again.");
+            }
+          } catch (err) {
+            showToast("error", getReadableErrorMessage(err, "Google Sign-In failed. Please try again."));
+          } finally {
+            googleAuthInFlight = false;
+            setGoogleBtnsLoading(btn, false);
+          }
         });
       });
 

@@ -217,6 +217,9 @@ export async function verifyPassword(password, storedHash) {
   const raw = String(password || "");
   const stored = String(storedHash || "").trim();
   if (!stored) return { valid: false, needsUpgrade: false };
+  if (stored.startsWith("google_oauth_only$")) {
+    return { valid: false, needsUpgrade: false, googleOnly: true };
+  }
 
   if (stored.startsWith("v3$")) {
     const parts = stored.split("$");
@@ -404,6 +407,37 @@ function classifyBackendError(err) {
     code: "BACKEND_ERROR",
     message: "Unable to complete request with Firestore right now. Please try again."
   };
+}
+
+export function mapGoogleAuthErrorMessage(err) {
+  const code = String((err && err.code) || "").trim().toLowerCase();
+  if (code === "auth/popup-closed-by-user") {
+    return "Google sign-in popup was closed before finishing. Please try again.";
+  }
+  if (code === "auth/cancelled-popup-request") {
+    return "Google sign-in was cancelled. Please try again.";
+  }
+  if (code === "auth/popup-blocked") {
+    return "Google sign-in popup was blocked by your browser. Please allow popups for this site and try again.";
+  }
+  if (code === "auth/unauthorized-domain") {
+    return "This website domain is not authorized in Firebase Authentication. Add it under Authentication -> Settings -> Authorized domains.";
+  }
+  if (code === "auth/operation-not-allowed") {
+    return "Google Sign-In is not enabled in Firebase Authentication yet. Enable Google under Sign-in method in Firebase Console.";
+  }
+  if (code === "auth/network-request-failed") {
+    return "Network error during Google Sign-In. Please check your internet connection and try again.";
+  }
+  if (code === "auth/account-exists-with-different-credential") {
+    return "An account already exists with this email using a different sign-in method.";
+  }
+  if (code === "auth/too-many-requests") {
+    return "Too many sign-in attempts. Please wait a moment and try again.";
+  }
+  const msg = err && err.message ? String(err.message).trim() : "";
+  if (msg && !/firebase:/i.test(msg) && msg.length <= 160) return msg;
+  return "Google Sign-In failed. Please try again.";
 }
 
 function cleanLegacyString(raw) {
@@ -738,6 +772,19 @@ export function createFirestoreBackend({ firestoreOps, callGas, nowFn = () => Da
           }
         })
       );
+    }
+  }
+
+  async function upsertMergeDoc(colName, docId, data) {
+    if (typeof firestoreOps.mergeDocById === "function") {
+      await firestoreOps.mergeDocById(colName, docId, data);
+      return;
+    }
+    const existing = await firestoreOps.getDocById(colName, docId);
+    if (existing && existing.data) {
+      await firestoreOps.updateDocById(colName, docId, data);
+    } else {
+      await firestoreOps.setDocById(colName, docId, data);
     }
   }
 
@@ -1121,6 +1168,13 @@ export function createFirestoreBackend({ firestoreOps, callGas, nowFn = () => Da
         sanitizeUsername(u.username) || (await generateUniqueUsername("", resolvedFullName, u.email, userDoc.id));
 
       const pwCheck = await verifyPassword(password, u.passwordHash);
+      if (pwCheck.googleOnly) {
+        return {
+          success: false,
+          code: "GOOGLE_ONLY_ACCOUNT",
+          message: "This account uses Google Sign-In. Click 'Continue with Google' or use Forgot Password to set a password."
+        };
+      }
       if (!pwCheck.valid) {
         const nextFails = currentFailedLoginCount + 1;
         const patch = {
@@ -1179,6 +1233,140 @@ export function createFirestoreBackend({ firestoreOps, callGas, nowFn = () => Da
           avatarUrl: normUser.avatarUrl,
           latestDeviceId: nextLatestDeviceId,
           purgedCount
+        }
+      };
+    }
+
+    if (action === "google_login") {
+      const email = sanitizeEmail(params.email);
+      if (!isValidEmail(email)) {
+        return {
+          success: false,
+          code: "GOOGLE_EMAIL_MISSING",
+          message: "Could not retrieve your Gmail address from Google. Please try again."
+        };
+      }
+
+      const rawDisplayName = clampString(String(params.fullName || params.displayName || "").trim(), 120);
+      const fallbackName = String(email.split("@")[0] || "User")
+        .replace(/[._-]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 120) || "User";
+      const googleDisplayName = rawDisplayName || fallbackName;
+      const googleAvatarUrl = sanitizeSafeHttpsUrl(params.avatarUrl || params.photoURL || "");
+      const googleUid = clampString(String(params.googleUid || params.uid || "").trim(), 128);
+      const incomingTheme = String(params.theme || "").trim().toLowerCase() === "light" ? "light" : "dark";
+      const subId = getSubscriptionIdFromPayload(params);
+      const now = nowFn();
+      const istNow = formatIST(new Date(now));
+      const sessionToken = generateToken("sess");
+
+      const existingMatches = await firestoreOps.queryWhereEq("users", "email", email);
+      if (existingMatches.length > 0) {
+        const existingDoc = existingMatches[0];
+        const rawExisting = existingDoc.data || {};
+        const normExisting = normalizeUserData(existingDoc.id, rawExisting);
+
+        // Preserve existing profile name, username, passwordHash, uploaded avatar, theme, and ALL notes/data
+        const existingCustomName = cleanLegacyString(rawExisting.fullName || rawExisting.name);
+        const resolvedFullName = clampString(
+          existingCustomName && existingCustomName.toLowerCase() !== "user"
+            ? existingCustomName
+            : googleDisplayName,
+          120
+        );
+        const resolvedUsername =
+          sanitizeUsername(normExisting.username) ||
+          (await generateUniqueUsername("", resolvedFullName, email, existingDoc.id));
+        const resolvedAvatarUrl = normExisting.avatarUrl || googleAvatarUrl;
+        const resolvedLatestDeviceId = subId || normExisting.latestDeviceId;
+        const existingPasswordHash = String(rawExisting.passwordHash || "").trim();
+        const resolvedPasswordHash = existingPasswordHash || `google_oauth_only$${randomHex(16)}`;
+
+        const mergePatch = {
+          userId: existingDoc.id,
+          fullName: resolvedFullName,
+          email,
+          username: resolvedUsername,
+          passwordHash: resolvedPasswordHash,
+          avatarUrl: resolvedAvatarUrl,
+          theme: normExisting.theme,
+          latestDeviceId: resolvedLatestDeviceId,
+          sessionToken,
+          googleLinked: true,
+          failedLoginCount: 0,
+          loginLockedUntilMs: 0,
+          updatedAt: istNow
+        };
+        if (googleUid) mergePatch.googleUid = googleUid;
+        if (!cleanLegacyString(rawExisting.authProvider)) {
+          mergePatch.authProvider = existingPasswordHash && !existingPasswordHash.startsWith("google_oauth_only$")
+            ? "password+google"
+            : "google";
+        }
+
+        await upsertMergeDoc("users", existingDoc.id, mergePatch);
+        const { purgedCount } = await purgeExpiredTrashNotes(existingDoc.id, { migrateLegacy: true });
+
+        return {
+          success: true,
+          message: "Signed in with Google!",
+          data: {
+            userId: existingDoc.id,
+            fullName: resolvedFullName,
+            email,
+            username: resolvedUsername,
+            sessionToken,
+            theme: normExisting.theme,
+            avatarUrl: resolvedAvatarUrl,
+            latestDeviceId: resolvedLatestDeviceId,
+            googleLinked: true,
+            isNewUser: false,
+            purgedCount
+          }
+        };
+      }
+
+      // Brand new Gmail -> create a new user profile in Firestore with { merge: true }
+      const userId = `USR_${randomHex(8).toUpperCase()}`;
+      const username = await generateUniqueUsername("", googleDisplayName, email, userId);
+      const newUserDoc = {
+        userId,
+        fullName: googleDisplayName,
+        email,
+        username,
+        passwordHash: `google_oauth_only$${randomHex(16)}`,
+        avatarUrl: googleAvatarUrl,
+        theme: incomingTheme,
+        latestDeviceId: subId,
+        sessionToken,
+        authProvider: "google",
+        googleLinked: true,
+        failedLoginCount: 0,
+        loginLockedUntilMs: 0,
+        createdAt: istNow,
+        updatedAt: istNow
+      };
+      if (googleUid) newUserDoc.googleUid = googleUid;
+
+      await upsertMergeDoc("users", userId, newUserDoc);
+
+      return {
+        success: true,
+        message: "Account created with Google!",
+        data: {
+          userId,
+          fullName: googleDisplayName,
+          email,
+          username,
+          sessionToken,
+          theme: incomingTheme,
+          avatarUrl: googleAvatarUrl,
+          latestDeviceId: subId,
+          googleLinked: true,
+          isNewUser: true,
+          purgedCount: 0
         }
       };
     }

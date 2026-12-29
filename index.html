@@ -15,7 +15,7 @@
   <meta name="apple-mobile-web-app-title" content="NoteVault" />
   <meta name="format-detection" content="telephone=no" />
   <meta name="msapplication-TileColor" content="#0B0F17" />
-  <link rel="manifest" href="./manifest.json?v=153" />
+  <link rel="manifest" href="./manifest.json?v=154" />
   <link rel="icon" type="image/svg+xml" href="./icons/notevault-icon.svg?v=124" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=124" />
   <link rel="icon" type="image/png" sizes="512x512" href="./icons/icon-512.png?v=124" />
@@ -46,9 +46,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/tailwind.css?v=153" />
+  <link rel="stylesheet" href="./css/tailwind.css?v=154" />
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=153" />
+  <link rel="stylesheet" href="./css/style.css?v=154" />
   <!-- OneSignal Web Push Notifications (v16 SDK) -->
   <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
   <script>
@@ -570,14 +570,18 @@
             <span>Or continue with</span>
           </div>
 
-          <button id="auth-google-btn" type="button" class="auth-google-btn">
-            <svg class="h-[18px] w-[18px] shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+          <button id="auth-google-btn" type="button" aria-busy="false" class="auth-google-btn">
+            <svg id="auth-google-spinner" class="hidden h-4 w-4 animate-spin shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
+              <path class="opacity-95" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V1a11 11 0 0 0-11 11h3z"></path>
+            </svg>
+            <svg id="auth-google-icon" class="h-[18px] w-[18px] shrink-0" viewBox="0 0 24 24" aria-hidden="true">
               <path fill="#EA4335" d="M12 5.04c1.68 0 3.19.58 4.38 1.71l3.27-3.27C17.66 1.62 15.08.5 12 .5 7.42.5 3.47 3.13 1.56 6.96l3.82 2.96C6.28 7.06 8.9 5.04 12 5.04z"/>
               <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58l3.7 2.87c2.16-1.99 3.72-4.93 3.72-8.69z"/>
               <path fill="#FBBC05" d="M5.38 14.08c-.23-.69-.36-1.43-.36-2.08s.13-1.39.36-2.08L1.56 6.96A11.45 11.45 0 0 0 .5 12c0 1.84.44 3.58 1.06 5.04l3.82-2.96z"/>
               <path fill="#34A853" d="M12 23.5c3.24 0 5.95-1.07 7.93-2.91l-3.7-2.87c-1.08.72-2.45 1.15-4.23 1.15-3.1 0-5.72-2.02-6.62-4.88L1.56 17.04C3.47 20.87 7.42 23.5 12 23.5z"/>
             </svg>
-            <span>Continue with Google</span>
+            <span id="auth-google-label">Continue with Google</span>
           </button>
 
           <div class="auth-footer-links">
@@ -675,14 +679,18 @@
               <span>Or continue with</span>
             </div>
 
-            <button id="auth-google-signup-btn" type="button" class="auth-google-btn">
-              <svg class="h-[18px] w-[18px] shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+            <button id="auth-google-signup-btn" type="button" aria-busy="false" class="auth-google-btn">
+              <svg id="auth-google-signup-spinner" class="hidden h-4 w-4 animate-spin shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
+                <path class="opacity-95" fill="currentColor" d="M4 12a8 8 0 0 1 8-8V1a11 11 0 0 0-11 11h3z"></path>
+              </svg>
+              <svg id="auth-google-signup-icon" class="h-[18px] w-[18px] shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                 <path fill="#EA4335" d="M12 5.04c1.68 0 3.19.58 4.38 1.71l3.27-3.27C17.66 1.62 15.08.5 12 .5 7.42.5 3.47 3.13 1.56 6.96l3.82 2.96C6.28 7.06 8.9 5.04 12 5.04z"/>
                 <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58l3.7 2.87c2.16-1.99 3.72-4.93 3.72-8.69z"/>
                 <path fill="#FBBC05" d="M5.38 14.08c-.23-.69-.36-1.43-.36-2.08s.13-1.39.36-2.08L1.56 6.96A11.45 11.45 0 0 0 .5 12c0 1.84.44 3.58 1.06 5.04l3.82-2.96z"/>
                 <path fill="#34A853" d="M12 23.5c3.24 0 5.95-1.07 7.93-2.91l-3.7-2.87c-1.08.72-2.45 1.15-4.23 1.15-3.1 0-5.72-2.02-6.62-4.88L1.56 17.04C3.47 20.87 7.42 23.5 12 23.5z"/>
               </svg>
-              <span>Continue with Google</span>
+              <span id="auth-google-signup-label">Continue with Google</span>
             </button>
           </div>
 
@@ -2561,13 +2569,13 @@
   <!-- Top-Right Floating Notification Center -->
   <div id="notification-center" aria-label="Notifications" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-[70] flex flex-col items-end gap-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:max-w-[360px] pointer-events-none"></div>
 
-  <script src="./js/auth-session.js?v=153"></script>
-  <script src="./js/pwa.js?v=153"></script>
-  <script src="./js/workspace-utils.js?v=153"></script>
-  <script src="./js/note-backgrounds.js?v=153"></script>
-  <script type="module" src="./js/firebase-store.js?v=153"></script>
-  <script type="module" src="./js/drive-upload.js?v=153"></script>
-  <script src="./js/script.js?v=153"></script>
+  <script src="./js/auth-session.js?v=154"></script>
+  <script src="./js/pwa.js?v=154"></script>
+  <script src="./js/workspace-utils.js?v=154"></script>
+  <script src="./js/note-backgrounds.js?v=154"></script>
+  <script type="module" src="./js/firebase-store.js?v=154"></script>
+  <script type="module" src="./js/drive-upload.js?v=154"></script>
+  <script src="./js/script.js?v=154"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {

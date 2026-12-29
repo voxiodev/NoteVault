@@ -11,8 +11,10 @@ function createInMemoryFirestoreOps() {
   };
   const clone = (obj) => JSON.parse(JSON.stringify(obj));
 
+  const mergeCalls = [];
   return {
     collections,
+    mergeCalls,
     ops: {
       async getDocById(colName, id) {
         const doc = ensureCol(colName).get(String(id));
@@ -20,6 +22,12 @@ function createInMemoryFirestoreOps() {
       },
       async setDocById(colName, id, data) {
         ensureCol(colName).set(String(id), clone(data));
+      },
+      async mergeDocById(colName, id, data) {
+        mergeCalls.push({ colName, id: String(id), data: clone(data) });
+        const col = ensureCol(colName);
+        const existing = col.get(String(id)) || {};
+        col.set(String(id), { ...clone(existing), ...clone(data) });
       },
       async updateDocById(colName, id, patch) {
         const col = ensureCol(colName);
@@ -702,6 +710,144 @@ test("Legacy migrated notes, folders, and users normalize cleanly, deduplicate, 
   assert.equal(delRes.success, true);
   assert.equal(store.collections.get("notes").has(freshLegId), false);
 });
+
+test("Google Sign-In creates new Gmail profiles with merge:true, links existing Email/Password accounts preserving all notes & data, and maps popup errors clearly", async () => {
+  const { backend, store, gasCalls } = await createTestHarness();
+  const modUrl = pathToFileURL(path.join(__dirname, "..", "js", "firebase-backend-core.js")).href;
+  const { mapGoogleAuthErrorMessage } = await import(modUrl);
+
+  // 1. Popup error mapping produces clear, user-friendly messages
+  assert.match(mapGoogleAuthErrorMessage({ code: "auth/popup-closed-by-user" }), /closed/i);
+  assert.match(mapGoogleAuthErrorMessage({ code: "auth/popup-blocked" }), /blocked/i);
+  assert.match(mapGoogleAuthErrorMessage({ code: "auth/cancelled-popup-request" }), /cancelled/i);
+  assert.match(mapGoogleAuthErrorMessage({ code: "auth/unauthorized-domain" }), /authorized domains/i);
+  assert.match(mapGoogleAuthErrorMessage({ code: "auth/operation-not-allowed" }), /not enabled/i);
+  assert.match(mapGoogleAuthErrorMessage({ code: "auth/network-request-failed" }), /network/i);
+
+  // 2. Missing email rejected cleanly
+  const missingEmailRes = await backend.handleApiPost({
+    action: "google_login",
+    email: "",
+    fullName: "No Email"
+  });
+  assert.equal(missingEmailRes.success, false);
+  assert.equal(missingEmailRes.code, "GOOGLE_EMAIL_MISSING");
+
+  // 3. Brand new Gmail creates a new Firestore user profile via mergeDocById
+  const newGoogleRes = await backend.handleApiPost({
+    action: "google_login",
+    email: "brandnew@gmail.com",
+    fullName: "Priya Verma",
+    avatarUrl: "https://lh3.googleusercontent.com/a/priya-photo",
+    googleUid: "goog_uid_priya_1",
+    theme: "light",
+    subscriptionId: "onesignal-g-1"
+  });
+  assert.equal(newGoogleRes.success, true);
+  assert.equal(newGoogleRes.data.isNewUser, true);
+  assert.equal(newGoogleRes.data.fullName, "Priya Verma");
+  assert.equal(newGoogleRes.data.email, "brandnew@gmail.com");
+  assert.equal(newGoogleRes.data.avatarUrl, "https://lh3.googleusercontent.com/a/priya-photo");
+  assert.equal(newGoogleRes.data.latestDeviceId, "onesignal-g-1");
+  assert.equal(store.mergeCalls.length, 1);
+  assert.equal(store.mergeCalls[0].colName, "users");
+
+  const storedNewUser = store.collections.get("users").get(newGoogleRes.data.userId);
+  assert.match(storedNewUser.passwordHash, /^google_oauth_only\$/);
+  assert.equal(storedNewUser.authProvider, "google");
+  assert.equal(storedNewUser.googleLinked, true);
+  assert.equal(storedNewUser.googleUid, "goog_uid_priya_1");
+
+  // Password login on Google-only account returns helpful GOOGLE_ONLY_ACCOUNT message
+  const pwAttempt = await backend.handleApiPost({
+    action: "login",
+    email: "brandnew@gmail.com",
+    password: "anyPassword123"
+  });
+  assert.equal(pwAttempt.success, false);
+  assert.equal(pwAttempt.code, "GOOGLE_ONLY_ACCOUNT");
+  assert.match(pwAttempt.message, /Continue with Google/i);
+
+  // 4. Existing Email+Password user with saved notes & custom avatar logs in via Google -> SAME account, ZERO data loss
+  await backend.handleApiPost({
+    action: "send_signup_otp",
+    fullName: "Custom Ranjan Name",
+    email: "existing@gmail.com",
+    password: "strongPassword1",
+    theme: "dark"
+  });
+  const signupRes = await backend.handleApiPost({
+    action: "verify_signup_otp",
+    email: "existing@gmail.com",
+    otp: gasCalls[gasCalls.length - 1].otp
+  });
+  const existingUserId = signupRes.data.userId;
+  const origPasswordHash = store.collections.get("users").get(existingUserId).passwordHash;
+
+  // Upload custom avatar & add a note
+  const avatarUploadRes = await backend.handleApiPost({
+    action: "upload_image",
+    kind: "avatar",
+    userId: existingUserId,
+    sessionToken: signupRes.data.sessionToken,
+    imageData: "data:image/jpeg;base64,ZmFrZQ==",
+    fileName: "custom.jpg"
+  });
+  assert.equal(avatarUploadRes.success, true);
+  const customAvatarUrl = avatarUploadRes.data.avatarUrl;
+  const savedNoteRes = await backend.handleApiPost({
+    action: "add",
+    userId: existingUserId,
+    sessionToken: signupRes.data.sessionToken,
+    title: "Important Old Note",
+    content: "Must never be overwritten by Google login!",
+    category: "KeepMe"
+  });
+  assert.equal(savedNoteRes.success, true);
+
+  // Sign in with Google using the SAME Gmail address (different displayName & photoURL)
+  const linkedRes = await backend.handleApiPost({
+    action: "google_login",
+    email: "existing@gmail.com",
+    fullName: "Different Google Name",
+    avatarUrl: "https://lh3.googleusercontent.com/a/different-google-photo",
+    googleUid: "goog_uid_existing_2",
+    theme: "light"
+  });
+  assert.equal(linkedRes.success, true);
+  assert.equal(linkedRes.data.isNewUser, false);
+  assert.equal(linkedRes.data.userId, existingUserId);
+  assert.equal(linkedRes.data.fullName, "Custom Ranjan Name");
+  assert.equal(linkedRes.data.avatarUrl, customAvatarUrl);
+  assert.equal(linkedRes.data.theme, "dark");
+
+  // Stored doc preserves original passwordHash and links googleUid
+  const linkedDoc = store.collections.get("users").get(existingUserId);
+  assert.equal(linkedDoc.passwordHash, origPasswordHash);
+  assert.equal(linkedDoc.googleLinked, true);
+  assert.equal(linkedDoc.googleUid, "goog_uid_existing_2");
+
+  // Saved note is still intact on the linked session
+  const fetchLinked = await backend.handleApiGet({
+    action: "fetch",
+    userId: linkedRes.data.userId,
+    sessionToken: linkedRes.data.sessionToken
+  });
+  assert.equal(fetchLinked.success, true);
+  assert.equal(fetchLinked.data.length, 1);
+  assert.equal(fetchLinked.data[0].Title, "Important Old Note");
+  assert.equal(fetchLinked.data[0].Category, "KeepMe");
+
+  // Original Email+Password login STILL works!
+  const pwStillWorks = await backend.handleApiPost({
+    action: "login",
+    email: "existing@gmail.com",
+    password: "strongPassword1"
+  });
+  assert.equal(pwStillWorks.success, true);
+  assert.equal(pwStillWorks.data.userId, existingUserId);
+});
+
 
 
 

@@ -24,9 +24,14 @@ import {
   query,
   where
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup
+} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 
-import { FIREBASE_CONFIG, GAS_ACTION_URL } from "./firebase-config.js?v=153";
-import { createFirestoreBackend } from "./firebase-backend-core.js?v=153";
+import { FIREBASE_CONFIG, GAS_ACTION_URL } from "./firebase-config.js?v=154";
+import { createFirestoreBackend, mapGoogleAuthErrorMessage } from "./firebase-backend-core.js?v=154";
 
 const OperationType = {
   CREATE: "create",
@@ -50,6 +55,9 @@ function handleFirestoreError(error, operationType, path) {
 const existingApp = getApps().find((a) => a.name === "notevault");
 const firebaseApp = existingApp || initializeApp(FIREBASE_CONFIG, "notevault");
 const db = getFirestore(firebaseApp);
+const auth = getAuth(firebaseApp);
+const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: "select_account" });
 
 async function testConnection() {
   try {
@@ -79,6 +87,15 @@ const firestoreOps = {
     const path = `${collectionName}/${docId}`;
     try {
       await setDoc(doc(db, collectionName, String(docId)), data);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, path);
+    }
+  },
+
+  async mergeDocById(collectionName, docId, data) {
+    const path = `${collectionName}/${docId}`;
+    try {
+      await setDoc(doc(db, collectionName, String(docId)), data, { merge: true });
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, path);
     }
@@ -192,16 +209,62 @@ const backend = createFirestoreBackend({
 // Quiet connection probe on boot (non-blocking)
 testConnection();
 
+async function signInWithGooglePopup(options = {}) {
+  let credential;
+  try {
+    credential = await signInWithPopup(auth, googleProvider);
+  } catch (err) {
+    return {
+      success: false,
+      code: (err && err.code) || "GOOGLE_AUTH_ERROR",
+      message: mapGoogleAuthErrorMessage(err)
+    };
+  }
+
+  const fbUser = credential && credential.user ? credential.user : null;
+  const email = fbUser && fbUser.email ? String(fbUser.email).trim().toLowerCase() : "";
+  if (!fbUser || !email) {
+    return {
+      success: false,
+      code: "GOOGLE_EMAIL_MISSING",
+      message: "Could not retrieve your Gmail address from Google. Please try again."
+    };
+  }
+
+  let resolvedSubId = String(options.subscriptionId || options.latestDeviceId || "").trim();
+  if (!resolvedSubId && typeof options.getSubscriptionId === "function") {
+    try {
+      resolvedSubId = String((await options.getSubscriptionId()) || "").trim();
+    } catch (_e) {}
+  }
+
+  const theme = String(options.theme || "").trim().toLowerCase() === "light" ? "light" : "dark";
+  return backend.handleApiPost({
+    action: "google_login",
+    email,
+    fullName: String(fbUser.displayName || "").trim(),
+    avatarUrl: String(fbUser.photoURL || "").trim(),
+    googleUid: String(fbUser.uid || "").trim(),
+    theme,
+    last_device_id: resolvedSubId,
+    latestDeviceId: resolvedSubId,
+    subscriptionId: resolvedSubId
+  });
+}
+
 const NoteVaultBackend = {
   ready: Promise.resolve(true),
   firebaseApp,
   db,
+  auth,
   firebaseConfig: FIREBASE_CONFIG,
   gasActionUrl: GAS_ACTION_URL,
   testConnection,
   getFirestoreDb: () => db,
   handleApiGet: backend.handleApiGet,
-  handleApiPost: backend.handleApiPost
+  handleApiPost: backend.handleApiPost,
+  signInWithGooglePopup,
+  mapGoogleAuthErrorMessage
 };
 
 if (typeof window !== "undefined") {
@@ -212,4 +275,4 @@ if (typeof window !== "undefined") {
 }
 
 export default NoteVaultBackend;
-export { NoteVaultBackend, firebaseApp, db, testConnection };
+export { NoteVaultBackend, firebaseApp, db, auth, testConnection, signInWithGooglePopup, mapGoogleAuthErrorMessage };

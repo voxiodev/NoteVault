@@ -463,6 +463,7 @@ let backgroundSyncInFlight = false;
 let lastBackgroundSyncAt = 0;
 const PUBLIC_AUTH_ACTIONS = new Set([
   "login",
+  "google_login",
   "signup",
   "send_signup_otp",
   "verify_signup_otp",
@@ -737,7 +738,7 @@ async function ensureFirestoreBackend() {
     }
     return window.NoteVaultBackend;
   }
-  const mod = await import("./firebase-store.js?v=153");
+  const mod = await import("./firebase-store.js?v=154");
   const backend = (mod && (mod.NoteVaultBackend || mod.default)) || (typeof window !== "undefined" ? window.NoteVaultBackend : null);
   if (backend && backend.ready) {
     await backend.ready;
@@ -5769,11 +5770,102 @@ if (toggleLoginPasswordBtn) {
   });
 }
 
+let googleAuthInFlight = false;
+
+function setGoogleAuthButtonsLoading(activeBtnId, isLoading) {
+  const configs = [
+    {
+      btnId: "auth-google-btn",
+      spinnerId: "auth-google-spinner",
+      iconId: "auth-google-icon",
+      labelId: "auth-google-label"
+    },
+    {
+      btnId: "auth-google-signup-btn",
+      spinnerId: "auth-google-signup-spinner",
+      iconId: "auth-google-signup-icon",
+      labelId: "auth-google-signup-label"
+    }
+  ];
+  configs.forEach((cfg) => {
+    const btn = document.getElementById(cfg.btnId);
+    const spinner = document.getElementById(cfg.spinnerId);
+    const icon = document.getElementById(cfg.iconId);
+    const label = document.getElementById(cfg.labelId);
+    const isActive = isLoading && cfg.btnId === activeBtnId;
+    if (btn) {
+      btn.disabled = Boolean(isLoading);
+      btn.setAttribute("aria-busy", isActive ? "true" : "false");
+    }
+    if (spinner) spinner.classList.toggle("hidden", !isActive);
+    if (icon) icon.classList.toggle("hidden", isActive);
+    if (label) label.textContent = isActive ? "Signing in with Google..." : "Continue with Google";
+  });
+}
+
+async function handleGoogleAuthClick(activeBtnId) {
+  if (googleAuthInFlight) return;
+  googleAuthInFlight = true;
+  setGoogleAuthButtonsLoading(activeBtnId, true);
+
+  try {
+    // Call immediately on the user click gesture when already loaded so browsers never block the popup.
+    const backend =
+      window.NoteVaultBackend && typeof window.NoteVaultBackend.signInWithGooglePopup === "function"
+        ? window.NoteVaultBackend
+        : await ensureFirebaseBackend();
+
+    if (!backend || typeof backend.signInWithGooglePopup !== "function") {
+      showNoteVaultToast("error", "Google Sign-In is still loading. Please try again in a moment.");
+      return;
+    }
+
+    const themePref = document.documentElement.classList.contains("dark") ? "dark" : "light";
+    const res = await backend.signInWithGooglePopup({
+      theme: themePref,
+      getSubscriptionId: () => waitForOneSignalSubscriptionId(1800)
+    });
+
+    if (res && res.success && res.data) {
+      lastSyncedOneSignalSubId = res.data.latestDeviceId || "";
+      isSmartLoggedOut = false;
+      clearOtpRecoveryState();
+      showNoteVaultToast(
+        "success",
+        res.data.isNewUser
+          ? "Account created with Google — Redirecting to your notes..."
+          : "Signed in with Google — Redirecting to your notes..."
+      );
+      enterWorkspace(res.data, res.purgedCount);
+      if (!lastSyncedOneSignalSubId) {
+        waitForOneSignalSubscriptionId(3500)
+          .then((lateId) => {
+            if (lateId && session && session.userId && session.sessionToken) {
+              syncSubscriptionIdToServer(true);
+            }
+          })
+          .catch(() => {});
+      }
+    } else {
+      showNoteVaultToast(
+        "error",
+        (res && res.message) || "Google Sign-In failed. Please try again."
+      );
+    }
+  } catch (err) {
+    showNoteVaultToast(
+      "error",
+      getReadableBackendErrorMessage(err, "Google Sign-In failed. Please try again.")
+    );
+  } finally {
+    googleAuthInFlight = false;
+    setGoogleAuthButtonsLoading(activeBtnId, false);
+  }
+}
+
 const authGoogleBtn = document.getElementById("auth-google-btn");
 if (authGoogleBtn) {
-  authGoogleBtn.addEventListener("click", () => {
-    showNoteVaultToast("warning", "Google Sign-In coming soon! Please use Email & Password.");
-  });
+  authGoogleBtn.addEventListener("click", () => handleGoogleAuthClick("auth-google-btn"));
 }
 
 const resetBackToLoginBtn = document.getElementById("reset-back-to-login-btn");
@@ -5835,9 +5927,7 @@ if (toggleResetConfirmBtn) {
 
 const authGoogleSignupBtn = document.getElementById("auth-google-signup-btn");
 if (authGoogleSignupBtn) {
-  authGoogleSignupBtn.addEventListener("click", () => {
-    showNoteVaultToast("warning", "Google Sign-In coming soon! Please use Email & Password.");
-  });
+  authGoogleSignupBtn.addEventListener("click", () => handleGoogleAuthClick("auth-google-signup-btn"));
 }
 
 const toggleForgotNewpassBtn = document.getElementById("toggle-forgot-newpass-btn");
