@@ -25,12 +25,10 @@ import {
   updateDoc,
   deleteDoc,
   query,
-  where,
-  serverTimestamp
+  where
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
 import {
   getAuth,
-  onAuthStateChanged,
   GoogleAuthProvider,
   EmailAuthProvider,
   signInWithPopup,
@@ -46,12 +44,12 @@ import {
   signOut
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 
-import { FIREBASE_CONFIG } from "./firebase-config.js?v=161";
+import { FIREBASE_CONFIG } from "./firebase-config.js?v=156";
 import {
   createFirestoreBackend,
   mapFirebaseAuthErrorMessage,
   mapGoogleAuthErrorMessage
-} from "./firebase-backend-core.js?v=161";
+} from "./firebase-backend-core.js?v=156";
 
 const OperationType = {
   CREATE: "create",
@@ -176,130 +174,6 @@ const backend = createFirestoreBackend({
 
 // Quiet connection probe on boot (non-blocking)
 testConnection();
-
-function readCurrentOneSignalSubId() {
-  try {
-    if (typeof window !== "undefined") {
-      const os = window.OneSignal;
-      const live = os && os.User && os.User.PushSubscription && os.User.PushSubscription.id;
-      if (typeof live === "string" && live.trim()) return live.trim();
-      if (typeof window.__sheetKeepOneSignalSubId === "string" && window.__sheetKeepOneSignalSubId.trim()) {
-        return window.__sheetKeepOneSignalSubId.trim();
-      }
-      const stored = window.localStorage.getItem("sheetkeep_onesignal_sub_id");
-      if (typeof stored === "string" && stored.trim()) return stored.trim();
-    }
-  } catch (_e) {}
-  return "";
-}
-
-async function saveActiveSubscriptionId(subscriptionId, options = {}) {
-  const cleanId = String(subscriptionId || readCurrentOneSignalSubId() || "").trim().slice(0, 180);
-  if (!cleanId) return { success: false, skipped: true };
-
-  const fbUser = auth.currentUser;
-  const targets = new Set();
-  if (fbUser && fbUser.uid) targets.add(String(fbUser.uid).trim());
-  const extraUid = String(options.userId || "").trim();
-  if (extraUid) targets.add(extraUid);
-
-  if (targets.size === 0) return { success: false, skipped: true };
-
-  try {
-    await Promise.all(
-      Array.from(targets).map((uid) =>
-        setDoc(
-          doc(db, "users", uid),
-          {
-            lastActiveSubscriptionId: cleanId,
-            activeSubscriptionId: cleanId,
-            latestDeviceId: cleanId,
-            updatedAt: serverTimestamp()
-          },
-          { merge: true }
-        )
-      )
-    );
-    return { success: true, lastActiveSubscriptionId: cleanId, activeSubscriptionId: cleanId };
-  } catch (err) {
-    console.warn("[NoteVault] Failed to save activeSubscriptionId:", err && err.message ? err.message : err);
-    return { success: false, error: err && err.message ? err.message : String(err) };
-  }
-}
-
-async function getLastActiveSubscriptionId(options = {}) {
-  const candidates = [];
-  const fbUser = auth.currentUser;
-  if (fbUser && fbUser.uid) candidates.push(String(fbUser.uid).trim());
-  const extraUid = String(options.userId || "").trim();
-  if (extraUid && !candidates.includes(extraUid)) candidates.push(extraUid);
-
-  for (const uid of candidates) {
-    if (!uid) continue;
-    try {
-      const snap = await getDoc(doc(db, "users", uid));
-      if (!snap.exists()) continue;
-      const data = snap.data() || {};
-      const found = String(
-        data.lastActiveSubscriptionId ||
-        data.activeSubscriptionId ||
-        data.latestDeviceId ||
-        ""
-      ).trim();
-      if (found) return found;
-    } catch (_err) {
-      // Try next candidate doc ID
-    }
-  }
-  return "";
-}
-
-// Track the user's LAST active browser/device on Firebase Auth login & OneSignal subscription changes.
-// CRITICAL: When user is null (logout), NEVER clear activeSubscriptionId and NEVER call OneSignal.logout().
-if (typeof window !== "undefined") {
-  onAuthStateChanged(auth, (fbUser) => {
-    if (!fbUser || !fbUser.uid) return;
-    const immediateId = readCurrentOneSignalSubId();
-    if (immediateId) {
-      saveActiveSubscriptionId(immediateId).catch(() => {});
-    }
-    window.OneSignalDeferred = window.OneSignalDeferred || [];
-    window.OneSignalDeferred.push((OneSignal) => {
-      try {
-        const pushSub = OneSignal && OneSignal.User && OneSignal.User.PushSubscription;
-        if (!pushSub) return;
-        const currentId = typeof pushSub.id === "string" ? pushSub.id.trim() : "";
-        if (currentId && auth.currentUser && auth.currentUser.uid === fbUser.uid) {
-          saveActiveSubscriptionId(currentId).catch(() => {});
-        }
-        if (typeof pushSub.addEventListener === "function") {
-          const onChange = (event) => {
-            if (!auth.currentUser) return;
-            const nextId =
-              (event && event.current && typeof event.current.id === "string" && event.current.id.trim()) ||
-              (typeof pushSub.id === "string" ? pushSub.id.trim() : "");
-            if (nextId) {
-              saveActiveSubscriptionId(nextId).catch(() => {});
-            }
-          };
-          if (!window.__noteVaultAuthSubListenerAttached) {
-            window.__noteVaultAuthSubListenerAttached = true;
-            pushSub.addEventListener("change", onChange);
-          }
-        }
-      } catch (_e) {}
-    });
-  });
-}
-
-async function handleApiPostWithAuth(params = {}) {
-  const fbUser = auth.currentUser;
-  const enriched =
-    fbUser && fbUser.uid && !params.firebaseUid
-      ? { ...params, firebaseUid: String(fbUser.uid).trim() }
-      : params;
-  return backend.handleApiPost(enriched);
-}
 
 async function resolveSubscriptionId(options = {}) {
   let resolvedSubId = String(options.subscriptionId || options.latestDeviceId || "").trim();
@@ -735,9 +609,7 @@ const NoteVaultBackend = {
   testConnection,
   getFirestoreDb: () => db,
   handleApiGet: backend.handleApiGet,
-  handleApiPost: handleApiPostWithAuth,
-  saveActiveSubscriptionId,
-  getLastActiveSubscriptionId,
+  handleApiPost: backend.handleApiPost,
   signUpWithEmail,
   resendVerificationEmail,
   signInWithEmail,
@@ -766,8 +638,6 @@ export {
   db,
   auth,
   testConnection,
-  saveActiveSubscriptionId,
-  getLastActiveSubscriptionId,
   signUpWithEmail,
   resendVerificationEmail,
   signInWithEmail,

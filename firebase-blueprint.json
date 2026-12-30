@@ -14,8 +14,6 @@
         "theme": { "type": "string", "enum": ["dark", "light"] },
         "avatarUrl": { "type": "string" },
         "latestDeviceId": { "type": "string" },
-        "activeSubscriptionId": { "type": "string" },
-        "lastActiveSubscriptionId": { "type": "string" },
         "createdAt": { "type": "string" },
         "updatedAt": { "type": "string" },
         "failedLoginCount": { "type": "number" },
@@ -70,31 +68,12 @@
         "updatedAt": { "type": "string" }
       },
       "required": ["shareId", "noteId", "ownerId"]
-    },
-    "Reminder": {
-      "title": "Reminder",
-      "description": "Scheduled note push reminder delivered strictly to users/{userId}.activeSubscriptionId via OneSignal.",
-      "type": "object",
-      "properties": {
-        "userId": { "type": "string" },
-        "ownerUserId": { "type": "string" },
-        "noteId": { "type": "string" },
-        "noteTitle": { "type": "string" },
-        "noteContent": { "type": "string" },
-        "reminderTime": { "type": "string" },
-        "status": { "type": "string", "enum": ["scheduled", "sent", "failed", "cancelled"] },
-        "oneSignalNotificationId": { "type": "string" },
-        "targetSubscriptionId": { "type": "string" },
-        "error": { "type": "string" },
-        "updatedAtMs": { "type": "number" }
-      },
-      "required": ["userId", "noteId", "reminderTime", "status"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/User" },
-      "description": "Registered NoteVault users keyed by userId or Firebase Auth uid"
+      "description": "Registered NoteVault users keyed by userId"
     },
     "/notes/{noteId}": {
       "schema": { "$ref": "#/entities/Note" },
@@ -103,10 +82,6 @@
     "/shares/{shareId}": {
       "schema": { "$ref": "#/entities/Share" },
       "description": "Shared note permissions and label-free snapshots"
-    },
-    "/reminders/{reminderId}": {
-      "schema": { "$ref": "#/entities/Reminder" },
-      "description": "Scheduled single-device OneSignal note reminders"
     }
   }
 }

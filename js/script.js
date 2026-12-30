@@ -706,7 +706,7 @@ async function ensureFirestoreBackend() {
     }
     return window.NoteVaultBackend;
   }
-  const mod = await import("./firebase-store.js?v=161");
+  const mod = await import("./firebase-store.js?v=156");
   const backend = (mod && (mod.NoteVaultBackend || mod.default)) || (typeof window !== "undefined" ? window.NoteVaultBackend : null);
   if (backend && backend.ready) {
     await backend.ready;
@@ -1218,13 +1218,16 @@ function getCleanReminderError(note) {
 
 function warnIfReminderMissingSubscription(reminderAt, savedSubId) {
   if (!reminderAt || savedSubId) return;
-  console.error("[OneSignal] Reminder saved without an active PushSubscription.id!");
-  notify(
-    "warning",
-    "Enable Alerts",
-    "Reminder saved, but no OneSignal PushSubscription.id is active on this device yet. Click Enable Notifications.",
-    7000
-  );
+  console.error("[Reminders] Reminder saved without an active notification registration.");
+  const host = typeof window !== "undefined" && window.location ? String(window.location.hostname || "").toLowerCase() : "";
+  if (host === "voxiodev.github.io") {
+    notify(
+      "warning",
+      "Enable Alerts",
+      "Reminder saved. Enable notifications to receive alerts on this device.",
+      6000
+    );
+  }
 }
 
 function loadReminderOverrides(userId) {
@@ -1431,7 +1434,7 @@ function syncReminderControls(prefix, reminderAt, panelOpen) {
     btn.classList.toggle("text-slate-300", !hasReminder);
   }
   if (lbl) {
-    lbl.textContent = hasReminder ? formatReminderLabelText(norm).replace(/^Due · /, "") : (prefix === "composer" ? "Set Reminder" : "Remind");
+    lbl.textContent = hasReminder ? formatReminderLabelText(norm).replace(/^Due · /, "") : "Remind";
   }
   if (panel && prefix === "composer") {
     panel.classList.toggle("hidden", !panelOpen);
@@ -1584,12 +1587,6 @@ async function snoozeNoteReminder(noteId, minutes) {
       saveCache();
       renderWorkspace();
       warnIfReminderMissingSubscription(nextIso, res.data.Subscription_ID);
-      scheduleOneSignalReminderViaApi({
-        noteId: targetId,
-        title: res.data.Title,
-        message: res.data.Content,
-        sendAfter: nextIso
-      }).catch(() => {});
     } else {
       console.error("[Reminders] Failed to save snoozed reminder:", res && res.message);
       notify("error", "Update Failed", "Could not update reminder. Please try again.");
@@ -2668,9 +2665,6 @@ function enterWorkspace(authData, purgedCount, options) {
       syncFromSheets(true, false);
     });
   }
-  if (typeof logOneSignalStatus === "function") {
-    logOneSignalStatus("workspace-enter");
-  }
 }
 
 async function logoutUser(options) {
@@ -2813,14 +2807,6 @@ function syncCreateNoteToServer(tempId, notePayload) {
       if (res && res.success && res.data && res.data.Note_ID) {
         const realId = String(res.data.Note_ID);
         resolvedTempIds.set(tempId, realId);
-        if (cleanRemAt) {
-          scheduleOneSignalReminderViaApi({
-            noteId: realId,
-            title: res.data.Title || notePayload.title,
-            message: res.data.Content || notePayload.content,
-            sendAfter: cleanRemAt
-          }).catch(() => {});
-        }
 
         let followUpEdit = null;
         let followUpTrash = false;
@@ -5574,8 +5560,6 @@ async function handleGoogleAuthClick(activeBtnId) {
           : "Signed in with Google — Redirecting to your notes..."
       );
       enterWorkspace(res.data, res.purgedCount);
-      logOneSignalStatus("google-login");
-      promptPushPermissionOnLogin();
       if (!lastSyncedOneSignalSubId) {
         waitForOneSignalSubscriptionId(3500)
           .then((lateId) => {
@@ -5693,8 +5677,6 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
       isSmartLoggedOut = false;
       showNoteVaultToast("success", "Logged in securely — Redirecting to your notes...");
       enterWorkspace(res.data, res.purgedCount);
-      logOneSignalStatus("email-login");
-      promptPushPermissionOnLogin();
       if (!latestDeviceId) {
         waitForOneSignalSubscriptionId(3500).then((lateId) => {
           if (lateId && session && session.userId && session.sessionToken) {
@@ -11135,12 +11117,6 @@ async function syncServerEditNote(noteId, editSnapshot, nextPinned, nextReminder
       saveCache(); renderWorkspace();
       if (nextReminderAt) {
         warnIfReminderMissingSubscription(nextReminderAt, updated.Subscription_ID);
-        scheduleOneSignalReminderViaApi({
-          noteId,
-          title: updated.Title || editSnapshot.Title,
-          message: updated.Content || editSnapshot.Content,
-          sendAfter: nextReminderAt
-        }).catch(() => {});
       }
     } else {
       notify("error", "Update Failed", (res && res.message) || "Could not update note.");
@@ -11251,6 +11227,11 @@ function waitForOneSignalSubscriptionId(timeoutMs) {
   if (immediate) return Promise.resolve(immediate);
 
   const waitMs = typeof timeoutMs === "number" && timeoutMs > 0 ? timeoutMs : 3000;
+  const host = typeof window !== "undefined" && window.location ? String(window.location.hostname || "").toLowerCase() : "";
+  const hasOneSignal = typeof window !== "undefined" && Boolean(window.OneSignal || window.__sheetKeepOneSignalReady);
+  const isTargetHost = host === "voxiodev.github.io" || (typeof window !== "undefined" && window.__forceOneSignalInit === true);
+
+  if (!hasOneSignal && !isTargetHost) return Promise.resolve("");
   if (typeof Notification !== "undefined" && Notification.permission === "denied") {
     return Promise.resolve("");
   }
@@ -11429,15 +11410,10 @@ async function syncSubscriptionIdToServer(force) {
   if (!force && subId === lastSyncedOneSignalSubId) return;
   subscriptionSyncInFlight = true;
   try {
-    if (window.NoteVaultBackend && typeof window.NoteVaultBackend.saveActiveSubscriptionId === "function") {
-      window.NoteVaultBackend.saveActiveSubscriptionId(subId, { userId: session.userId }).catch(() => {});
-    }
     const res = await apiPost({
       action: "sync_subscription",
       userId: session.userId,
       sessionToken: session.sessionToken,
-      activeSubscriptionId: subId,
-      lastActiveSubscriptionId: subId,
       last_device_id: subId,
       latestDeviceId: subId,
       subscriptionId: subId
@@ -11467,215 +11443,12 @@ async function syncSubscriptionIdToServer(force) {
         renderWorkspace();
       }
     } else if (res && res.message) {
-      console.warn("[NoteVault] Failed to sync lastActiveSubscriptionId:", res.message);
+      console.warn("[NoteVault] Failed to sync LatestDeviceID:", res.message);
     }
   } catch (err) {
-    console.warn("[NoteVault] Failed to sync lastActiveSubscriptionId:", err && err.message ? err.message : err);
+    console.warn("[NoteVault] Failed to sync LatestDeviceID:", err && err.message ? err.message : err);
   } finally {
     subscriptionSyncInFlight = false;
-  }
-}
-
-function logOneSignalStatus(contextLabel) {
-  const label = String(contextLabel || "status");
-  try {
-    const os = typeof window !== "undefined" ? window.OneSignal : null;
-    const pushSub = os && os.User && os.User.PushSubscription ? os.User.PushSubscription : null;
-    const subId = (pushSub && typeof pushSub.id === "string" && pushSub.id.trim()) || null;
-    const optedIn = pushSub ? Boolean(pushSub.optedIn) : null;
-    const osPerm = os && os.Notifications ? os.Notifications.permission : "not-loaded";
-    const browserPerm = typeof Notification !== "undefined" ? Notification.permission : "unsupported";
-    const cachedId = getCachedOneSignalSubId() || null;
-    const cfg = (typeof window !== "undefined" && window.__sheetKeepOneSignalConfig) || null;
-    const swStatus = (typeof window !== "undefined" && window.__sheetKeepOneSignalSwStatus) || "unknown";
-    const initErr = (typeof window !== "undefined" && window.__sheetKeepOneSignalInitError) || "";
-    console.info("[OneSignal Diagnostic: " + label + "]", {
-      "PushSubscription.id": subId,
-      "PushSubscription.optedIn": optedIn,
-      "OneSignal.Notifications.permission": osPerm,
-      "Browser Notification.permission": browserPerm,
-      cachedSubscriptionId: cachedId,
-      ready: Boolean(typeof window !== "undefined" && window.__sheetKeepOneSignalReady),
-      initError: initErr || null,
-      serviceWorkerPath: cfg ? cfg.serviceWorkerPath : null,
-      serviceWorkerScope: cfg && cfg.serviceWorkerParam ? cfg.serviceWorkerParam.scope : null,
-      serviceWorkerStatus: swStatus,
-      host: typeof window !== "undefined" && window.location ? window.location.origin + window.location.pathname : ""
-    });
-  } catch (err) {
-    console.warn("[OneSignal Diagnostic] Failed to read status:", err);
-  }
-}
-
-let loginPushPromptTriggered = false;
-function promptPushPermissionOnLogin() {
-  if (loginPushPromptTriggered) return;
-  if (typeof Notification === "undefined") {
-    logOneSignalStatus("login-unsupported");
-    return;
-  }
-  if (Notification.permission === "granted") {
-    logOneSignalStatus("login-already-granted");
-    syncSubscriptionIdToServer(false);
-    return;
-  }
-  if (Notification.permission !== "default") {
-    logOneSignalStatus("login-permission-" + Notification.permission);
-    return;
-  }
-  loginPushPromptTriggered = true;
-
-  window.OneSignalDeferred = window.OneSignalDeferred || [];
-  window.OneSignalDeferred.push(async (OneSignal) => {
-    try {
-      if (OneSignal && OneSignal.Notifications && typeof OneSignal.Notifications.requestPermission === "function") {
-        await OneSignal.Notifications.requestPermission();
-      }
-      const subId = await waitForOneSignalSubscriptionId(4500);
-      if (subId && session && session.userId) {
-        syncSubscriptionIdToServer(true);
-      }
-      syncNotificationButtonsUI();
-      logOneSignalStatus("after-login-permission-prompt");
-    } catch (err) {
-      console.warn("[OneSignal] Login permission prompt failed:", err && err.message ? err.message : err);
-    }
-  });
-}
-
-function showOneSignalScheduleToast(outcome) {
-  const formatter =
-    window.SheetKeepUtils && typeof window.SheetKeepUtils.formatOneSignalScheduleToast === "function"
-      ? window.SheetKeepUtils.formatOneSignalScheduleToast
-      : null;
-  if (formatter) {
-    const t = formatter(outcome);
-    notify(t.type, t.title, t.message, t.durationMs || 8000);
-    return;
-  }
-  if (outcome && outcome.ok) {
-    notify("success", "OneSignal Reminder Scheduled", "Scheduled ID: " + (outcome.id || "(none)"), 7000);
-  } else {
-    notify("error", "OneSignal Schedule Failed", (outcome && (outcome.message || outcome.error)) || "Unknown error", 9000);
-  }
-}
-
-async function scheduleOneSignalReminderViaApi({ noteId, title, message, sendAfter }) {
-  if (!session || !session.userId || !session.sessionToken || !sendAfter) return null;
-  if (typeof navigator !== "undefined" && navigator.onLine === false) {
-    const offlineOutcome = { ok: false, status: 0, code: "NETWORK_ERROR", message: "Device is offline." };
-    showOneSignalScheduleToast(offlineOutcome);
-    return offlineOutcome;
-  }
-  const parsedMs = Date.parse(String(sendAfter));
-  if (Number.isNaN(parsedMs)) {
-    const badDateOutcome = { ok: false, status: 400, code: "INVALID_DATE", message: "Invalid reminder date/time: " + String(sendAfter) };
-    showOneSignalScheduleToast(badDateOutcome);
-    return badDateOutcome;
-  }
-
-  const fbUser =
-    window.NoteVaultBackend &&
-    window.NoteVaultBackend.auth &&
-    window.NoteVaultBackend.auth.currentUser
-      ? window.NoteVaultBackend.auth.currentUser
-      : null;
-
-  const isoSendAfter = new Date(parsedMs).toISOString();
-  const endpoint = "/api/schedule-notification";
-
-  let targetSubscriptionId = "";
-  if (window.NoteVaultBackend && typeof window.NoteVaultBackend.getLastActiveSubscriptionId === "function") {
-    try {
-      targetSubscriptionId = await window.NoteVaultBackend.getLastActiveSubscriptionId({
-        userId: session.userId
-      });
-    } catch (_err) {
-      targetSubscriptionId = "";
-    }
-  }
-  if (!targetSubscriptionId) {
-    targetSubscriptionId = String(getOneSignalSubscriptionId() || (session && session.latestDeviceId) || "").trim();
-  }
-
-  if (!targetSubscriptionId) {
-    const missingSubOutcome = {
-      ok: false,
-      status: 409,
-      code: "SUBSCRIPTION_MISSING",
-      message: "No lastActiveSubscriptionId found for this account yet. Enable notifications first."
-    };
-    console.warn("[OneSignal] " + missingSubOutcome.message, { noteId, sendAfter: isoSendAfter });
-    showOneSignalScheduleToast(missingSubOutcome);
-    return missingSubOutcome;
-  }
-
-  try {
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        subscriptionId: targetSubscriptionId,
-        title: String(title || "Reminder"),
-        message: String(message || title || "Reminder"),
-        sendAfter: isoSendAfter,
-        noteId: String(noteId || ""),
-        userId: session.userId,
-        firebaseUid: fbUser && fbUser.uid ? String(fbUser.uid) : ""
-      })
-    });
-    const rawText = await response.text().catch(() => "");
-    let data = null;
-    try {
-      data = rawText ? JSON.parse(rawText) : null;
-    } catch (_parseErr) {
-      data = null;
-    }
-
-    if (response.ok && data && data.success !== false && !(Array.isArray(data.errors) && data.errors.length > 0)) {
-      const okOutcome = {
-        ok: true,
-        status: response.status,
-        id: data.id || "",
-        subscriptionId: data.subscriptionId || targetSubscriptionId,
-        sendAfter: data.sendAfter || isoSendAfter,
-        raw: data
-      };
-      console.info("[OneSignal] Reminder scheduled:", okOutcome);
-      showOneSignalScheduleToast(okOutcome);
-      return okOutcome;
-    }
-
-    const isHtmlError = /<\s*html|<!doctype/i.test(rawText);
-    const errMsg =
-      (data && (data.message || (Array.isArray(data.errors) ? data.errors.join("; ") : ""))) ||
-      (isHtmlError
-        ? ("HTTP " + response.status + " " + response.statusText)
-        : (rawText.slice(0, 180) || ("HTTP " + response.status + " " + response.statusText)));
-
-    const failOutcome = {
-      ok: false,
-      status: response.status,
-      code: (data && data.code) || "",
-      message: errMsg,
-      raw: data || (isHtmlError ? "[HTML response omitted]" : rawText.slice(0, 300))
-    };
-    console.error("[OneSignal] Reminder schedule FAILED:", failOutcome);
-    showOneSignalScheduleToast(failOutcome);
-    return failOutcome;
-  } catch (err) {
-    const netMsg = (err && err.message) ? err.message : String(err || "Network / CORS failure");
-    const netOutcome = {
-      ok: false,
-      status: 0,
-      code: "NETWORK_ERROR",
-      message: netMsg
-    };
-    console.error("[OneSignal] Network / fetch error while scheduling reminder:", err);
-    showOneSignalScheduleToast(netOutcome);
-    return netOutcome;
   }
 }
 
@@ -11732,10 +11505,9 @@ async function handleEnableNotificationsClick() {
       }
 
       syncNotificationButtonsUI();
-      logOneSignalStatus("after-enable-click");
       if (capturedSubId) {
         syncSubscriptionIdToServer(true);
-        notify("success", "Notifications Enabled", "Subscribed ID: " + capturedSubId.slice(0, 8) + "… Alerts are active.");
+        notify("success", "Notifications Enabled", "Alerts are active for your scheduled reminders.");
       } else if (Notification.permission === "denied") {
         notify("warning", "Permission Denied", "Notifications were blocked in your browser.");
       } else if (Notification.permission === "granted") {
@@ -11751,9 +11523,16 @@ async function handleEnableNotificationsClick() {
       const initErr = typeof window !== "undefined" && window.__sheetKeepOneSignalInitError
         ? String(window.__sheetKeepOneSignalInitError)
         : "";
+      const host = (window.location.hostname || "").toLowerCase();
       if (initErr) {
         console.error("[Notifications] Init error on click:", initErr);
         notify("error", "Notifications Unavailable", "Something went wrong. Please try again.");
+      } else if (host !== "voxiodev.github.io") {
+        notify(
+          "info",
+          "Available on Live Site",
+          "Notifications activate automatically on the live site."
+        );
       } else {
         notify("info", "Setting Up", "Notifications are still starting up. Please try again in a moment.");
       }
@@ -12250,15 +12029,6 @@ async function applyReminderToSelectedNotes(nextReminderAt, nextRepeat) {
     }).then((res) => {
       if (res && res.success && res.data && Object.prototype.hasOwnProperty.call(res.data, "Reminder_At")) {
         clearReminderOverride(targetId);
-        if (normRem) {
-          warnIfReminderMissingSubscription(normRem, res.data.Subscription_ID);
-          scheduleOneSignalReminderViaApi({
-            noteId: targetId,
-            title: res.data.Title || item.Title,
-            message: res.data.Content || item.Content,
-            sendAfter: normRem
-          }).catch(() => {});
-        }
       }
     }).catch((err) => {
       console.error("[Reminders] Batch reminder update error:", err);

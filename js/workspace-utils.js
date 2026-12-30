@@ -1280,75 +1280,16 @@
     return out;
   }
 
-  function getOneSignalConfig(_pathname, hostname) {
+  function getOneSignalConfig(pathname, hostname) {
+    const pathStr = String(pathname || "");
     const hostStr = String(hostname || "").toLowerCase();
+    const isSheetKeepSubpath = pathStr === "/SheetKeep" || pathStr.indexOf("/SheetKeep/") === 0;
     const isLocalhost = hostStr === "localhost" || hostStr === "127.0.0.1";
     return {
       appId: "a3352f2b-4b7c-4881-9e04-8408185d504c",
-      serviceWorkerPath: "OneSignalSDKWorker.js",
-      serviceWorkerParam: { scope: "/" },
+      serviceWorkerPath: isSheetKeepSubpath ? "SheetKeep/OneSignalSDKWorker.js" : "OneSignalSDKWorker.js",
+      serviceWorkerParam: { scope: isSheetKeepSubpath ? "/SheetKeep/" : "/" },
       allowLocalhostAsSecureOrigin: isLocalhost
-    };
-  }
-
-  function resolveOneSignalScheduleEndpoint() {
-    return "/api/schedule-notification";
-  }
-
-  function formatOneSignalScheduleToast(outcome) {
-    const info = outcome && typeof outcome === "object" ? outcome : {};
-    if (info.ok) {
-      const notifId = String(info.id || "").trim();
-      const targetSub = String(info.subscriptionId || "").trim();
-      if (notifId) {
-        return {
-          type: "success",
-          title: "OneSignal Reminder Scheduled",
-          message: "Scheduled ID: " + notifId + (targetSub ? " → device " + targetSub.slice(0, 8) + "…" : ""),
-          durationMs: 7000
-        };
-      }
-      return {
-        type: "warning",
-        title: "OneSignal Returned No ID",
-        message: "API returned HTTP " + (info.status || 200) + " without a notification ID. Check if the device subscription is active in OneSignal.",
-        durationMs: 8000
-      };
-    }
-
-    const code = String(info.code || "").trim();
-    const status = Number(info.status || 0);
-    const detail = String(info.message || info.error || "").trim();
-
-    if (code === "ONESIGNAL_KEY_MISSING" || status === 503) {
-      return {
-        type: "error",
-        title: "OneSignal Key Missing",
-        message: detail || "ONESIGNAL_REST_API_KEY is not set in Vercel Environment Variables.",
-        durationMs: 9000
-      };
-    }
-    if (code === "SUBSCRIPTION_MISSING" || status === 409) {
-      return {
-        type: "warning",
-        title: "Device Not Subscribed",
-        message: detail || "No lastActiveSubscriptionId found for this account yet. Click Enable Notifications first.",
-        durationMs: 8000
-      };
-    }
-    if (code === "NETWORK_ERROR") {
-      return {
-        type: "error",
-        title: "Notification Request Failed",
-        message: detail || "Browser could not reach /api/schedule-notification.",
-        durationMs: 9000
-      };
-    }
-    return {
-      type: "error",
-      title: "OneSignal Schedule Failed" + (status ? " (" + status + ")" : ""),
-      message: detail || "Unknown error while scheduling OneSignal notification.",
-      durationMs: 9000
     };
   }
 
@@ -1773,8 +1714,6 @@
     serializeNoteAttachments: serializeNoteAttachments,
     parseNoteAttachments: parseNoteAttachments,
     getOneSignalConfig: getOneSignalConfig,
-    resolveOneSignalScheduleEndpoint: resolveOneSignalScheduleEndpoint,
-    formatOneSignalScheduleToast: formatOneSignalScheduleToast,
     getSafeOneSignalSubscriptionId: getSafeOneSignalSubscriptionId,
     extractSubscriptionIdFromChangeEvent: extractSubscriptionIdFromChangeEvent,
     attachSubscriptionId: attachSubscriptionId,

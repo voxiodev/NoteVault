@@ -487,8 +487,6 @@ function parseBool(val) {
 function getSubscriptionIdFromPayload(payload) {
   if (!payload || typeof payload !== "object") return "";
   const candidates = [
-    payload.lastActiveSubscriptionId,
-    payload.activeSubscriptionId,
     payload.subscriptionId,
     payload.latestDeviceId,
     payload.latestDeviceID,
@@ -571,9 +569,7 @@ export function normalizeUserData(docId, data) {
   const email = sanitizeEmail(u.email);
   const username = sanitizeUsername(u.username);
   const avatarUrl = sanitizeSafeHttpsUrl(cleanLegacyString(u.avatarUrl || u.avatarURL));
-  const latestDeviceId = cleanLegacyString(
-    u.lastActiveSubscriptionId || u.activeSubscriptionId || u.latestDeviceId || u.latestDeviceID
-  );
+  const latestDeviceId = cleanLegacyString(u.latestDeviceId || u.latestDeviceID);
   const theme = String(u.theme || "").trim().toLowerCase() === "light" ? "light" : "dark";
   return {
     ...u,
@@ -583,8 +579,6 @@ export function normalizeUserData(docId, data) {
     username,
     avatarUrl,
     latestDeviceId,
-    activeSubscriptionId: latestDeviceId,
-    lastActiveSubscriptionId: latestDeviceId,
     theme,
     failedLoginCount: toNonNegativeInt(u.failedLoginCount),
     loginLockedUntilMs: toNonNegativeInt(u.loginLockedUntilMs)
@@ -980,8 +974,6 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
           avatarUrl: normExisting.avatarUrl,
           theme: normExisting.theme,
           latestDeviceId: resolvedLatestDeviceId,
-          activeSubscriptionId: resolvedLatestDeviceId,
-          lastActiveSubscriptionId: resolvedLatestDeviceId,
           sessionToken,
           emailVerified,
           failedLoginCount: 0,
@@ -1006,9 +998,6 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
             theme: normExisting.theme,
             avatarUrl: normExisting.avatarUrl,
             latestDeviceId: resolvedLatestDeviceId,
-            activeSubscriptionId: resolvedLatestDeviceId,
-          lastActiveSubscriptionId: resolvedLatestDeviceId,
-            firebaseUid: firebaseUid || cleanLegacyString(rawExisting.firebaseUid),
             emailVerified,
             isNewUser: false,
             purgedCount
@@ -1030,8 +1019,6 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
         theme,
         avatarUrl: "",
         latestDeviceId: subId || "",
-        activeSubscriptionId: subId || "",
-        lastActiveSubscriptionId: subId || "",
         authProvider: "password",
         emailVerified,
         createdAt: istNow,
@@ -1055,9 +1042,6 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
           theme,
           avatarUrl: "",
           latestDeviceId: subId || "",
-          activeSubscriptionId: subId || "",
-        lastActiveSubscriptionId: subId || "",
-          firebaseUid,
           emailVerified,
           isNewUser: true,
           purgedCount: 0
@@ -1113,8 +1097,6 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
           avatarUrl: normExisting.avatarUrl,
           theme: normExisting.theme,
           latestDeviceId: resolvedLatestDeviceId,
-          activeSubscriptionId: resolvedLatestDeviceId,
-          lastActiveSubscriptionId: resolvedLatestDeviceId,
           sessionToken,
           emailVerified,
           failedLoginCount: 0,
@@ -1139,9 +1121,6 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
             theme: normExisting.theme,
             avatarUrl: normExisting.avatarUrl,
             latestDeviceId: resolvedLatestDeviceId,
-            activeSubscriptionId: resolvedLatestDeviceId,
-          lastActiveSubscriptionId: resolvedLatestDeviceId,
-            firebaseUid: firebaseUid || cleanLegacyString(rawExisting.firebaseUid),
             emailVerified,
             isNewUser: false,
             purgedCount
@@ -1161,8 +1140,6 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
         avatarUrl: "",
         theme: incomingTheme,
         latestDeviceId: subId,
-        activeSubscriptionId: subId,
-        lastActiveSubscriptionId: subId,
         sessionToken,
         authProvider: "password",
         emailVerified,
@@ -1187,9 +1164,6 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
           theme: incomingTheme,
           avatarUrl: "",
           latestDeviceId: subId,
-          activeSubscriptionId: subId,
-        lastActiveSubscriptionId: subId,
-          firebaseUid,
           emailVerified,
           isNewUser: true,
           purgedCount: 0
@@ -1277,8 +1251,6 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
         failedLoginCount: 0,
         loginLockedUntilMs: 0,
         latestDeviceId: nextLatestDeviceId,
-        activeSubscriptionId: nextLatestDeviceId,
-        lastActiveSubscriptionId: nextLatestDeviceId,
         avatarUrl: normUser.avatarUrl,
         updatedAt: formatIST(new Date(now))
       };
@@ -1304,8 +1276,6 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
           theme: normUser.theme,
           avatarUrl: normUser.avatarUrl,
           latestDeviceId: nextLatestDeviceId,
-          activeSubscriptionId: nextLatestDeviceId,
-        lastActiveSubscriptionId: nextLatestDeviceId,
           purgedCount
         }
       };
@@ -1367,18 +1337,13 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
           avatarUrl: resolvedAvatarUrl,
           theme: normExisting.theme,
           latestDeviceId: resolvedLatestDeviceId,
-          activeSubscriptionId: resolvedLatestDeviceId,
-          lastActiveSubscriptionId: resolvedLatestDeviceId,
           sessionToken,
           googleLinked: true,
           failedLoginCount: 0,
           loginLockedUntilMs: 0,
           updatedAt: istNow
         };
-        if (googleUid) {
-          mergePatch.googleUid = googleUid;
-          mergePatch.firebaseUid = googleUid;
-        }
+        if (googleUid) mergePatch.googleUid = googleUid;
         if (!cleanLegacyString(rawExisting.authProvider)) {
           mergePatch.authProvider = existingPasswordHash && !existingPasswordHash.startsWith("google_oauth_only$")
             ? "password+google"
@@ -1400,9 +1365,6 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
             theme: normExisting.theme,
             avatarUrl: resolvedAvatarUrl,
             latestDeviceId: resolvedLatestDeviceId,
-            activeSubscriptionId: resolvedLatestDeviceId,
-          lastActiveSubscriptionId: resolvedLatestDeviceId,
-            firebaseUid: googleUid || cleanLegacyString(rawExisting.firebaseUid),
             googleLinked: true,
             isNewUser: false,
             purgedCount
@@ -1422,8 +1384,6 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
         avatarUrl: googleAvatarUrl,
         theme: incomingTheme,
         latestDeviceId: subId,
-        activeSubscriptionId: subId,
-        lastActiveSubscriptionId: subId,
         sessionToken,
         authProvider: "google",
         googleLinked: true,
@@ -1432,10 +1392,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
         createdAt: istNow,
         updatedAt: istNow
       };
-      if (googleUid) {
-        newUserDoc.googleUid = googleUid;
-        newUserDoc.firebaseUid = googleUid;
-      }
+      if (googleUid) newUserDoc.googleUid = googleUid;
 
       await upsertMergeDoc("users", userId, newUserDoc);
 
@@ -1451,9 +1408,6 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
           theme: incomingTheme,
           avatarUrl: googleAvatarUrl,
           latestDeviceId: subId,
-          activeSubscriptionId: subId,
-        lastActiveSubscriptionId: subId,
-          firebaseUid: googleUid,
           googleLinked: true,
           isNewUser: true,
           purgedCount: 0
@@ -1658,11 +1612,6 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
         }
       }
 
-      const ownedReminders = await firestoreOps.queryWhereEq("reminders", "ownerUserId", uid).catch(() => []);
-      for (const r of ownedReminders) {
-        await firestoreOps.deleteDocById("reminders", r.id).catch(() => {});
-      }
-
       await firestoreOps.deleteDocById("users", uid);
     }
 
@@ -1801,29 +1750,6 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
       };
     }
 
-    async function syncReminderDoc({ ownerUserId, firebaseUid, noteId, noteTitle, noteContent, reminderAt, now }) {
-      const cleanNoteId = String(noteId || "").trim();
-      if (!cleanNoteId) return;
-      const cleanRem = normalizeReminderAt(reminderAt);
-      if (!cleanRem) {
-        await firestoreOps.deleteDocById("reminders", cleanNoteId).catch(() => {});
-        return;
-      }
-      const targetUserId = clampString(String(firebaseUid || ownerUserId || "").trim(), 128);
-      if (!targetUserId) return;
-      const docData = {
-        userId: targetUserId,
-        ownerUserId: clampString(String(ownerUserId || targetUserId).trim(), 128),
-        noteId: cleanNoteId,
-        noteTitle: clampString(String(noteTitle || "Untitled Note").trim() || "Untitled Note", 500),
-        noteContent: clampString(String(noteContent || ""), 2000),
-        reminderTime: cleanRem,
-        status: "scheduled",
-        updatedAtMs: typeof now === "number" ? now : nowFn()
-      };
-      await upsertMergeDoc("reminders", cleanNoteId, docData);
-    }
-
     if (action === "add") {
       const check = await requireValidSession(params.userId, params.sessionToken);
       if (!check.ok) return check.response;
@@ -1840,11 +1766,10 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
       const istNow = formatIST(new Date(now));
       const normRem = normalizeReminderAt(params.reminderAt);
       const incomingSub = getSubscriptionIdFromPayload(params);
-      const resolvedSub = incomingSub || String(check.userDoc.data.activeSubscriptionId || check.userDoc.data.latestDeviceId || "");
-      const fbUid = clampString(String(params.firebaseUid || check.userDoc.data.firebaseUid || "").trim(), 128);
+      const resolvedSub = incomingSub || String(check.userDoc.data.latestDeviceId || "");
 
-      if (incomingSub && (incomingSub !== check.userDoc.data.latestDeviceId || incomingSub !== check.userDoc.data.activeSubscriptionId)) {
-        await firestoreOps.updateDocById("users", uid, { latestDeviceId: incomingSub, activeSubscriptionId: incomingSub, lastActiveSubscriptionId: incomingSub });
+      if (incomingSub && incomingSub !== check.userDoc.data.latestDeviceId) {
+        await firestoreOps.updateDocById("users", uid, { latestDeviceId: incomingSub });
       }
 
       const noteDoc = {
@@ -1870,17 +1795,6 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
       };
 
       await firestoreOps.setDocById("notes", noteId, noteDoc);
-      if (normRem) {
-        await syncReminderDoc({
-          ownerUserId: uid,
-          firebaseUid: fbUid,
-          noteId,
-          noteTitle: noteDoc.Title,
-          noteContent: noteDoc.Content,
-          reminderAt: normRem,
-          now
-        }).catch(() => {});
-      }
 
       return {
         success: true,
@@ -1908,10 +1822,9 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
       const nextRemAt = hasRemParam ? normalizeReminderAt(params.reminderAt) : existing.Reminder_At;
       const incomingSub = getSubscriptionIdFromPayload(params);
       const nextSubId = incomingSub || existing.Subscription_ID;
-      const fbUid = clampString(String(params.firebaseUid || check.userDoc.data.firebaseUid || "").trim(), 128);
 
-      if (incomingSub && (incomingSub !== check.userDoc.data.latestDeviceId || incomingSub !== check.userDoc.data.activeSubscriptionId)) {
-        await firestoreOps.updateDocById("users", check.userDoc.id, { latestDeviceId: incomingSub, activeSubscriptionId: incomingSub, lastActiveSubscriptionId: incomingSub });
+      if (incomingSub && incomingSub !== check.userDoc.data.latestDeviceId) {
+        await firestoreOps.updateDocById("users", check.userDoc.id, { latestDeviceId: incomingSub });
       }
 
       const patch = {
@@ -1954,18 +1867,6 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
       const merged = { ...existing, ...patch };
       await firestoreOps.updateDocById("notes", noteId, patch);
       await ensureShareSyncedNoteSnapshot(check.userDoc.id, noteId, merged);
-
-      if (hasRemParam || (nextRemAt && (params.title !== undefined || params.content !== undefined))) {
-        await syncReminderDoc({
-          ownerUserId: check.userDoc.id,
-          firebaseUid: fbUid,
-          noteId,
-          noteTitle: merged.Title,
-          noteContent: merged.Content,
-          reminderAt: nextRemAt,
-          now
-        }).catch(() => {});
-      }
 
       return {
         success: true,
@@ -2014,12 +1915,10 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
       const normRem = normalizeReminderAt(params.reminderAt);
       const incomingSub = getSubscriptionIdFromPayload(params);
       const resolvedSub = incomingSub || existing.Subscription_ID;
-      const now = nowFn();
-      const istNow = formatIST(new Date(now));
-      const fbUid = clampString(String(params.firebaseUid || check.userDoc.data.firebaseUid || "").trim(), 128);
+      const istNow = formatIST(new Date(nowFn()));
 
-      if (incomingSub && (incomingSub !== check.userDoc.data.latestDeviceId || incomingSub !== check.userDoc.data.activeSubscriptionId)) {
-        await firestoreOps.updateDocById("users", check.userDoc.id, { latestDeviceId: incomingSub, activeSubscriptionId: incomingSub, lastActiveSubscriptionId: incomingSub });
+      if (incomingSub && incomingSub !== check.userDoc.data.latestDeviceId) {
+        await firestoreOps.updateDocById("users", check.userDoc.id, { latestDeviceId: incomingSub });
       }
 
       const patch = {
@@ -2031,19 +1930,9 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
         Reminder_Sent: normRem ? "No" : "",
         Reminder_Error: "",
         Updated_At: istNow,
-        updatedAtMs: now
+        updatedAtMs: nowFn()
       };
       await firestoreOps.updateDocById("notes", noteId, patch);
-      await syncReminderDoc({
-        ownerUserId: check.userDoc.id,
-        firebaseUid: fbUid,
-        noteId,
-        noteTitle: existing.Title,
-        noteContent: existing.Content,
-        reminderAt: normRem,
-        now
-      }).catch(() => {});
-
       return {
         success: true,
         data: {
@@ -2062,12 +1951,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
       }
 
       const uid = check.userDoc.id;
-      await firestoreOps.updateDocById("users", uid, {
-        latestDeviceId: subId,
-        activeSubscriptionId: subId,
-        lastActiveSubscriptionId: subId,
-        updatedAt: formatIST(new Date(nowFn()))
-      });
+      await firestoreOps.updateDocById("users", uid, { latestDeviceId: subId });
       const userNotes = await queryUserNotes(uid);
       let updatedCount = 0;
 
@@ -2089,8 +1973,6 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
         success: true,
         data: {
           subscriptionId: subId,
-          activeSubscriptionId: subId,
-        lastActiveSubscriptionId: subId,
           updatedCount
         }
       };
@@ -2144,7 +2026,6 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
         updatedAtMs: nowFn()
       };
       await firestoreOps.updateDocById("notes", noteId, patch);
-      await firestoreOps.deleteDocById("reminders", noteId).catch(() => {});
 
       // Disable public share link automatically when trashed
       const shareId = `${check.userDoc.id}__${noteId}`;
@@ -2201,7 +2082,6 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
       if (existing && existing.User_ID === check.userDoc.id) {
         await firestoreOps.deleteDocById("notes", noteId);
       }
-      await firestoreOps.deleteDocById("reminders", noteId).catch(() => {});
       await firestoreOps.deleteDocById("shares", `${check.userDoc.id}__${noteId}`).catch(() => {});
       return { success: true, message: "Note permanently deleted." };
     }
