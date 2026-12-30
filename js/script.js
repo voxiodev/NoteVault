@@ -706,7 +706,7 @@ async function ensureFirestoreBackend() {
     }
     return window.NoteVaultBackend;
   }
-  const mod = await import("./firebase-store.js?v=159");
+  const mod = await import("./firebase-store.js?v=160");
   const backend = (mod && (mod.NoteVaultBackend || mod.default)) || (typeof window !== "undefined" ? window.NoteVaultBackend : null);
   if (backend && backend.ready) {
     await backend.ready;
@@ -11582,15 +11582,36 @@ async function scheduleOneSignalReminderViaApi({ noteId, title, message, sendAft
       : null;
 
   const isoSendAfter = new Date(parsedMs).toISOString();
-  const endpoint = "./api/onesignal/notifications";
+  const hostname = typeof window !== "undefined" && window.location ? String(window.location.hostname || "") : "";
+  const explicitProxyUrl = typeof window !== "undefined" ? String(window.__ONE_SIGNAL_PROXY_URL || "") : "";
+  const endpoint =
+    window.SheetKeepUtils && typeof window.SheetKeepUtils.resolveOneSignalScheduleEndpoint === "function"
+      ? window.SheetKeepUtils.resolveOneSignalScheduleEndpoint(hostname, explicitProxyUrl)
+      : (/^https?:\/\//i.test(explicitProxyUrl.trim())
+          ? explicitProxyUrl.trim()
+          : (hostname.toLowerCase().endsWith(".github.io") ? "" : "./api/onesignal/notifications"));
+
+  if (!endpoint) {
+    const staticOutcome = {
+      ok: false,
+      status: 405,
+      code: "STATIC_HOST_NO_PROXY",
+      message: "Skipped relative POST on GitHub Pages to avoid Nginx 405. Deploy functions/index.js or set window.__ONE_SIGNAL_PROXY_URL to a server-side proxy."
+    };
+    console.warn("[OneSignal] " + staticOutcome.message, { noteId, sendAfter: isoSendAfter });
+    showOneSignalScheduleToast(staticOutcome);
+    return staticOutcome;
+  }
+
+  const isExternalProxy = /^https?:\/\//i.test(endpoint) && typeof window !== "undefined" && window.location && endpoint.indexOf(window.location.origin) !== 0;
 
   try {
     const headers = { "Content-Type": "application/json" };
-    if (serverApiToken) headers.Authorization = "Bearer " + serverApiToken;
+    if (serverApiToken && !isExternalProxy) headers.Authorization = "Bearer " + serverApiToken;
     const response = await fetch(endpoint, {
       method: "POST",
       headers,
-      credentials: "same-origin",
+      credentials: isExternalProxy ? "omit" : "same-origin",
       body: JSON.stringify({
         userId: session.userId,
         sessionToken: session.sessionToken,
@@ -11623,18 +11644,23 @@ async function scheduleOneSignalReminderViaApi({ noteId, title, message, sendAft
       return okOutcome;
     }
 
+    const isHtmlError = /<\s*html|<!doctype/i.test(rawText);
     const errMsg =
       (data && (data.message || (Array.isArray(data.errors) ? data.errors.join("; ") : ""))) ||
-      (response.status === 404
-        ? "Endpoint " + endpoint + " returned 404 (static host like GitHub Pages has no server.js)."
-        : rawText.slice(0, 180) || ("HTTP " + response.status + " " + response.statusText));
+      (response.status === 405
+        ? "Static host rejected POST with 405 Not Allowed. Deploy functions/index.js or set window.__ONE_SIGNAL_PROXY_URL."
+        : response.status === 404
+          ? "Endpoint " + endpoint + " returned 404."
+          : isHtmlError
+            ? ("HTTP " + response.status + " " + response.statusText)
+            : (rawText.slice(0, 180) || ("HTTP " + response.status + " " + response.statusText)));
 
     const failOutcome = {
       ok: false,
       status: response.status,
       code: (data && data.code) || "",
       message: errMsg,
-      raw: data || rawText.slice(0, 300)
+      raw: data || (isHtmlError ? "[HTML response omitted]" : rawText.slice(0, 300))
     };
     console.error("[OneSignal] Reminder schedule FAILED:", failOutcome);
     showOneSignalScheduleToast(failOutcome);

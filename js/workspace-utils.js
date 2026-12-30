@@ -1302,6 +1302,18 @@
     };
   }
 
+  function resolveOneSignalScheduleEndpoint(hostname, explicitProxyUrl) {
+    const customUrl = String(explicitProxyUrl || "").trim();
+    if (/^https?:\/\//i.test(customUrl)) {
+      return customUrl;
+    }
+    const hostStr = String(hostname || "").toLowerCase();
+    if (hostStr.endsWith(".github.io")) {
+      return "";
+    }
+    return "./api/onesignal/notifications";
+  }
+
   function formatOneSignalScheduleToast(outcome) {
     const info = outcome && typeof outcome === "object" ? outcome : {};
     if (info.ok) {
@@ -1327,6 +1339,14 @@
     const status = Number(info.status || 0);
     const detail = String(info.message || info.error || "").trim();
 
+    if (code === "STATIC_HOST_NO_PROXY" || status === 405) {
+      return {
+        type: "warning",
+        title: "Push Proxy Required on GitHub Pages",
+        message: "Reminder saved to Firestore. GitHub Pages blocks POST to static routes (405), and the OneSignal REST API key cannot safely live in browser code. Deploy functions/index.js or set window.__ONE_SIGNAL_PROXY_URL.",
+        durationMs: 11000
+      };
+    }
     if (code === "ONESIGNAL_KEY_MISSING" || status === 503) {
       return {
         type: "error",
@@ -1347,7 +1367,7 @@
       return {
         type: "error",
         title: "Push API Endpoint Not Found (404)",
-        message: "No backend server at ./api/onesignal/notifications (common on GitHub Pages). Deploy Firebase Cloud Functions (functions/index.js) with ONESIGNAL_REST_API_KEY.",
+        message: "No backend server at ./api/onesignal/notifications. Deploy Firebase Cloud Functions (functions/index.js) with ONESIGNAL_REST_API_KEY or set window.__ONE_SIGNAL_PROXY_URL.",
         durationMs: 10000
       };
     }
@@ -1788,6 +1808,7 @@
     serializeNoteAttachments: serializeNoteAttachments,
     parseNoteAttachments: parseNoteAttachments,
     getOneSignalConfig: getOneSignalConfig,
+    resolveOneSignalScheduleEndpoint: resolveOneSignalScheduleEndpoint,
     formatOneSignalScheduleToast: formatOneSignalScheduleToast,
     getSafeOneSignalSubscriptionId: getSafeOneSignalSubscriptionId,
     extractSubscriptionIdFromChangeEvent: extractSubscriptionIdFromChangeEvent,

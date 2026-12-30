@@ -732,7 +732,14 @@ test("OneSignal config, subscriptionId extraction, and reminder payload attachme
   assert.deepEqual(localCfg.serviceWorkerParam, { scope: "/" });
   assert.equal(localCfg.allowLocalhostAsSecureOrigin, true);
 
-  const { formatOneSignalScheduleToast } = require("../js/workspace-utils.js");
+  const { resolveOneSignalScheduleEndpoint, formatOneSignalScheduleToast } = require("../js/workspace-utils.js");
+  assert.equal(resolveOneSignalScheduleEndpoint("voxiodev.github.io", ""), "");
+  assert.equal(
+    resolveOneSignalScheduleEndpoint("voxiodev.github.io", "https://proxy.example.com/api/onesignal/notifications"),
+    "https://proxy.example.com/api/onesignal/notifications"
+  );
+  assert.equal(resolveOneSignalScheduleEndpoint("localhost", ""), "./api/onesignal/notifications");
+
   const okToast = formatOneSignalScheduleToast({ ok: true, id: "notif-abc-123", subscriptionId: "sub-99998888" });
   assert.equal(okToast.type, "success");
   assert.match(okToast.message, /Scheduled ID: notif-abc-123/);
@@ -741,10 +748,15 @@ test("OneSignal config, subscriptionId extraction, and reminder payload attachme
   assert.equal(noIdToast.type, "warning");
   assert.match(noIdToast.title, /No ID/i);
 
+  const staticHostToast = formatOneSignalScheduleToast({ ok: false, status: 405, code: "STATIC_HOST_NO_PROXY" });
+  assert.equal(staticHostToast.type, "warning");
+  assert.match(staticHostToast.message, /GitHub Pages/i);
+  assert.match(staticHostToast.message, /405/);
+
   const notFoundToast = formatOneSignalScheduleToast({ ok: false, status: 404, message: "Not Found" });
   assert.equal(notFoundToast.type, "error");
   assert.match(notFoundToast.title, /404/);
-  assert.match(notFoundToast.message, /GitHub Pages/i);
+  assert.match(notFoundToast.message, /__ONE_SIGNAL_PROXY_URL/);
 
   const keyMissingToast = formatOneSignalScheduleToast({ ok: false, status: 503, code: "ONESIGNAL_KEY_MISSING" });
   assert.equal(keyMissingToast.type, "error");

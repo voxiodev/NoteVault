@@ -46,12 +46,12 @@ import {
   signOut
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 
-import { FIREBASE_CONFIG } from "./firebase-config.js?v=159";
+import { FIREBASE_CONFIG } from "./firebase-config.js?v=160";
 import {
   createFirestoreBackend,
   mapFirebaseAuthErrorMessage,
   mapGoogleAuthErrorMessage
-} from "./firebase-backend-core.js?v=159";
+} from "./firebase-backend-core.js?v=160";
 
 const OperationType = {
   CREATE: "create",
