@@ -706,7 +706,7 @@ async function ensureFirestoreBackend() {
     }
     return window.NoteVaultBackend;
   }
-  const mod = await import("./firebase-store.js?v=156");
+  const mod = await import("./firebase-store.js?v=157");
   const backend = (mod && (mod.NoteVaultBackend || mod.default)) || (typeof window !== "undefined" ? window.NoteVaultBackend : null);
   if (backend && backend.ready) {
     await backend.ready;
@@ -1434,7 +1434,7 @@ function syncReminderControls(prefix, reminderAt, panelOpen) {
     btn.classList.toggle("text-slate-300", !hasReminder);
   }
   if (lbl) {
-    lbl.textContent = hasReminder ? formatReminderLabelText(norm).replace(/^Due · /, "") : "Remind";
+    lbl.textContent = hasReminder ? formatReminderLabelText(norm).replace(/^Due · /, "") : (prefix === "composer" ? "Set Reminder" : "Remind");
   }
   if (panel && prefix === "composer") {
     panel.classList.toggle("hidden", !panelOpen);
@@ -11227,11 +11227,6 @@ function waitForOneSignalSubscriptionId(timeoutMs) {
   if (immediate) return Promise.resolve(immediate);
 
   const waitMs = typeof timeoutMs === "number" && timeoutMs > 0 ? timeoutMs : 3000;
-  const host = typeof window !== "undefined" && window.location ? String(window.location.hostname || "").toLowerCase() : "";
-  const hasOneSignal = typeof window !== "undefined" && Boolean(window.OneSignal || window.__sheetKeepOneSignalReady);
-  const isTargetHost = host === "voxiodev.github.io" || (typeof window !== "undefined" && window.__forceOneSignalInit === true);
-
-  if (!hasOneSignal && !isTargetHost) return Promise.resolve("");
   if (typeof Notification !== "undefined" && Notification.permission === "denied") {
     return Promise.resolve("");
   }
@@ -11410,10 +11405,14 @@ async function syncSubscriptionIdToServer(force) {
   if (!force && subId === lastSyncedOneSignalSubId) return;
   subscriptionSyncInFlight = true;
   try {
+    if (window.NoteVaultBackend && typeof window.NoteVaultBackend.saveActiveSubscriptionId === "function") {
+      window.NoteVaultBackend.saveActiveSubscriptionId(subId, { userId: session.userId }).catch(() => {});
+    }
     const res = await apiPost({
       action: "sync_subscription",
       userId: session.userId,
       sessionToken: session.sessionToken,
+      activeSubscriptionId: subId,
       last_device_id: subId,
       latestDeviceId: subId,
       subscriptionId: subId
@@ -11523,16 +11522,9 @@ async function handleEnableNotificationsClick() {
       const initErr = typeof window !== "undefined" && window.__sheetKeepOneSignalInitError
         ? String(window.__sheetKeepOneSignalInitError)
         : "";
-      const host = (window.location.hostname || "").toLowerCase();
       if (initErr) {
         console.error("[Notifications] Init error on click:", initErr);
         notify("error", "Notifications Unavailable", "Something went wrong. Please try again.");
-      } else if (host !== "voxiodev.github.io") {
-        notify(
-          "info",
-          "Available on Live Site",
-          "Notifications activate automatically on the live site."
-        );
       } else {
         notify("info", "Setting Up", "Notifications are still starting up. Please try again in a moment.");
       }

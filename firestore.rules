@@ -19,7 +19,24 @@ service cloud.firestore {
         && isNonEmptyString(data.passwordHash, 256)
         && (!('sessionToken' in data) || isOptionalString(data.sessionToken, 256))
         && (!('avatarUrl' in data) || isOptionalString(data.avatarUrl, 512))
+        && (!('latestDeviceId' in data) || isOptionalString(data.latestDeviceId, 180))
+        && (!('activeSubscriptionId' in data) || isOptionalString(data.activeSubscriptionId, 180));
+    }
+
+    function isValidUserDevicePatch(data) {
+      return data.keys().hasAll(['activeSubscriptionId'])
+        && isOptionalString(data.activeSubscriptionId, 180)
         && (!('latestDeviceId' in data) || isOptionalString(data.latestDeviceId, 180));
+    }
+
+    function isValidReminderDoc(data) {
+      return data.keys().hasAll(['userId', 'noteId', 'reminderTime', 'status'])
+        && isNonEmptyString(data.userId, 128)
+        && isNonEmptyString(data.noteId, 128)
+        && isNonEmptyString(data.reminderTime, 64)
+        && data.status in ['scheduled', 'sent', 'failed', 'cancelled']
+        && (!('noteTitle' in data) || isOptionalString(data.noteTitle, 500))
+        && (!('noteContent' in data) || isOptionalString(data.noteContent, 2000));
     }
 
     function isValidNoteDoc(data) {
@@ -50,8 +67,9 @@ service cloud.firestore {
 
     match /users/{userId} {
       allow read: if true;
-      allow create, update: if isValidUserDoc(request.resource.data)
-        && request.resource.data.userId == userId;
+      allow create, update: if (isValidUserDoc(request.resource.data)
+          && request.resource.data.userId == userId)
+        || isValidUserDevicePatch(request.resource.data);
       allow delete: if true;
     }
 
@@ -66,6 +84,13 @@ service cloud.firestore {
       allow read: if true;
       allow create, update: if isValidShareDoc(request.resource.data)
         && request.resource.data.shareId == shareId;
+      allow delete: if true;
+    }
+
+    match /reminders/{reminderId} {
+      allow read: if true;
+      allow create, update: if isValidReminderDoc(request.resource.data)
+        && request.resource.data.noteId == reminderId;
       allow delete: if true;
     }
   }

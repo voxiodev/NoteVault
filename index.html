@@ -15,7 +15,7 @@
   <meta name="apple-mobile-web-app-title" content="NoteVault" />
   <meta name="format-detection" content="telephone=no" />
   <meta name="msapplication-TileColor" content="#0B0F17" />
-  <link rel="manifest" href="./manifest.json?v=156" />
+  <link rel="manifest" href="./manifest.json?v=157" />
   <link rel="icon" type="image/svg+xml" href="./icons/notevault-icon.svg?v=124" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=124" />
   <link rel="icon" type="image/png" sizes="512x512" href="./icons/icon-512.png?v=124" />
@@ -46,25 +46,29 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/tailwind.css?v=156" />
+  <link rel="stylesheet" href="./css/tailwind.css?v=157" />
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=156" />
+  <link rel="stylesheet" href="./css/style.css?v=157" />
   <!-- OneSignal Web Push Notifications (v16 SDK) -->
   <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
   <script>
     window.OneSignalDeferred = window.OneSignalDeferred || [];
-    window.OneSignalDeferred.push(async function (OneSignal) {
-      var pathname = window.location.pathname || "/";
-      var hostname = (window.location.hostname || "").toLowerCase();
-      var isSheetKeepSubpath = pathname === "/SheetKeep" || pathname.indexOf("/SheetKeep/") === 0;
-      var isTargetHost = hostname === "voxiodev.github.io" || window.__forceOneSignalInit === true;
-      var initConfig = {
+    OneSignalDeferred.push(async function(OneSignal) {
+      await OneSignal.init({
         appId: "a3352f2b-4b7c-4881-9e04-8408185d504c",
-        serviceWorkerPath: isSheetKeepSubpath ? "SheetKeep/OneSignalSDKWorker.js" : "OneSignalSDKWorker.js",
-        serviceWorkerParam: { scope: isSheetKeepSubpath ? "/SheetKeep/" : "/" },
-        allowLocalhostAsSecureOrigin: hostname === "localhost" || hostname === "127.0.0.1"
+        allowLocalhostAsSecureOrigin: true
+      });
+    });
+  </script>
+  <script>
+    window.OneSignalDeferred = window.OneSignalDeferred || [];
+    window.OneSignalDeferred.push(async function (OneSignal) {
+      window.__sheetKeepOneSignalConfig = {
+        appId: "a3352f2b-4b7c-4881-9e04-8408185d504c",
+        allowLocalhostAsSecureOrigin: true
       };
-      window.__sheetKeepOneSignalConfig = initConfig;
+      window.__sheetKeepOneSignalReady = true;
+      window.__sheetKeepOneSignalInitError = "";
 
       function saveCapturedSubId(rawId) {
         var clean = typeof rawId === "string" ? rawId.trim() : "";
@@ -79,27 +83,6 @@
         return clean;
       }
 
-      if (!isTargetHost) return;
-
-      try {
-        await OneSignal.init(initConfig);
-        window.__sheetKeepOneSignalReady = true;
-        window.__sheetKeepOneSignalInitError = "";
-      } catch (err) {
-        var errMsg = err && err.message ? String(err.message) : String(err || "Unknown init error");
-        if (/already initialized/i.test(errMsg)) {
-          window.__sheetKeepOneSignalReady = true;
-          window.__sheetKeepOneSignalInitError = "";
-        } else {
-          window.__sheetKeepOneSignalReady = false;
-          window.__sheetKeepOneSignalInitError = errMsg;
-          if (typeof console !== "undefined" && console.error) {
-            console.error("[NoteVault] OneSignal init failed:", errMsg);
-          }
-        }
-      }
-
-      // Immediately capture current Subscription ID and listen inside OneSignalDeferred for delayed generation
       try {
         if (OneSignal && OneSignal.User && OneSignal.User.PushSubscription) {
           if (OneSignal.User.PushSubscription.id) {
@@ -897,7 +880,7 @@
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-indigo-300">
                   <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
-                  <span>Reminder</span>
+                  <span>Set Reminder</span>
                 </span>
                 <button type="button" id="composer-reminder-clear-btn" class="hidden rounded-lg px-2 py-1 text-[11px] font-semibold text-rose-400 hover:bg-rose-500/15 transition-colors">Clear</button>
               </div>
@@ -906,7 +889,7 @@
                 <button type="button" data-reminder-preset="tonight" data-reminder-target="composer" class="reminder-preset-btn rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:bg-indigo-500/20 hover:border-indigo-400/40 hover:text-indigo-200 transition-colors">Tonight 8 PM</button>
                 <button type="button" data-reminder-preset="tomorrow" data-reminder-target="composer" class="reminder-preset-btn rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:bg-indigo-500/20 hover:border-indigo-400/40 hover:text-indigo-200 transition-colors">Tomorrow 9 AM</button>
               </div>
-              <input id="composer-reminder-input" type="datetime-local" aria-label="Choose reminder date and time" class="w-full rounded-xl border border-white/[0.1] bg-[#151B2B] px-3 py-2 text-xs font-medium text-slate-200 focus:border-[#6366F1] focus:outline-none min-h-[38px]" />
+              <input id="composer-reminder-input" type="datetime-local" aria-label="Set Reminder date and time" class="w-full rounded-xl border border-white/[0.1] bg-[#151B2B] px-3 py-2 text-xs font-medium text-slate-200 focus:border-[#6366F1] focus:outline-none min-h-[38px]" />
             </div>
 
             <div class="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-white/[0.06]">
@@ -918,11 +901,11 @@
                   </svg>
                   <span id="composer-pin-label">Pin</span>
                 </button>
-                <button type="button" id="composer-reminder-btn" aria-pressed="false" aria-expanded="false" aria-label="Add reminder" title="Add reminder" class="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.1] bg-[#0E1320] px-2.5 py-1.5 text-xs font-semibold text-slate-300 hover:bg-white/10 hover:text-white transition-colors min-h-[34px]">
+                <button type="button" id="composer-reminder-btn" aria-pressed="false" aria-expanded="false" aria-label="Set Reminder" title="Set Reminder" class="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.1] bg-[#0E1320] px-2.5 py-1.5 text-xs font-semibold text-slate-300 hover:bg-white/10 hover:text-white transition-colors min-h-[34px]">
                   <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>
                   </svg>
-                  <span id="composer-reminder-label">Remind</span>
+                  <span id="composer-reminder-label">Set Reminder</span>
                 </button>
               </div>
               <div class="flex items-center gap-2">
@@ -1900,7 +1883,7 @@
 
       <!-- Step 2: Pick a date & time dialog -->
       <div id="edit-reminder-dialog-view" class="hidden px-6 pt-6 pb-5">
-        <h3 id="edit-reminder-dialog-title" class="edit-rem-dialog-title text-[22px] font-normal tracking-[-0.01em] mb-5">Pick a date &amp; time</h3>
+        <h3 id="edit-reminder-dialog-title" class="edit-rem-dialog-title text-[22px] font-normal tracking-[-0.01em] mb-5">Set Reminder</h3>
 
         <div class="space-y-4">
           <!-- Date dropdown -->
@@ -2441,13 +2424,13 @@
   <!-- Top-Right Floating Notification Center -->
   <div id="notification-center" aria-label="Notifications" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-[70] flex flex-col items-end gap-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:max-w-[360px] pointer-events-none"></div>
 
-  <script src="./js/auth-session.js?v=156"></script>
-  <script src="./js/pwa.js?v=156"></script>
-  <script src="./js/workspace-utils.js?v=156"></script>
-  <script src="./js/note-backgrounds.js?v=156"></script>
-  <script type="module" src="./js/firebase-store.js?v=156"></script>
-  <script type="module" src="./js/drive-upload.js?v=156"></script>
-  <script src="./js/script.js?v=156"></script>
+  <script src="./js/auth-session.js?v=157"></script>
+  <script src="./js/pwa.js?v=157"></script>
+  <script src="./js/workspace-utils.js?v=157"></script>
+  <script src="./js/note-backgrounds.js?v=157"></script>
+  <script type="module" src="./js/firebase-store.js?v=157"></script>
+  <script type="module" src="./js/drive-upload.js?v=157"></script>
+  <script src="./js/script.js?v=157"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {

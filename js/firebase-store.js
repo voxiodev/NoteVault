@@ -25,10 +25,12 @@ import {
   updateDoc,
   deleteDoc,
   query,
-  where
+  where,
+  serverTimestamp
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
 import {
   getAuth,
+  onAuthStateChanged,
   GoogleAuthProvider,
   EmailAuthProvider,
   signInWithPopup,
@@ -44,12 +46,12 @@ import {
   signOut
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 
-import { FIREBASE_CONFIG } from "./firebase-config.js?v=156";
+import { FIREBASE_CONFIG } from "./firebase-config.js?v=157";
 import {
   createFirestoreBackend,
   mapFirebaseAuthErrorMessage,
   mapGoogleAuthErrorMessage
-} from "./firebase-backend-core.js?v=156";
+} from "./firebase-backend-core.js?v=157";
 
 const OperationType = {
   CREATE: "create",
@@ -174,6 +176,102 @@ const backend = createFirestoreBackend({
 
 // Quiet connection probe on boot (non-blocking)
 testConnection();
+
+function readCurrentOneSignalSubId() {
+  try {
+    if (typeof window !== "undefined") {
+      const os = window.OneSignal;
+      const live = os && os.User && os.User.PushSubscription && os.User.PushSubscription.id;
+      if (typeof live === "string" && live.trim()) return live.trim();
+      if (typeof window.__sheetKeepOneSignalSubId === "string" && window.__sheetKeepOneSignalSubId.trim()) {
+        return window.__sheetKeepOneSignalSubId.trim();
+      }
+      const stored = window.localStorage.getItem("sheetkeep_onesignal_sub_id");
+      if (typeof stored === "string" && stored.trim()) return stored.trim();
+    }
+  } catch (_e) {}
+  return "";
+}
+
+async function saveActiveSubscriptionId(subscriptionId, options = {}) {
+  const cleanId = String(subscriptionId || readCurrentOneSignalSubId() || "").trim().slice(0, 180);
+  if (!cleanId) return { success: false, skipped: true };
+
+  const fbUser = auth.currentUser;
+  const targets = new Set();
+  if (fbUser && fbUser.uid) targets.add(String(fbUser.uid).trim());
+  const extraUid = String(options.userId || "").trim();
+  if (extraUid) targets.add(extraUid);
+
+  if (targets.size === 0) return { success: false, skipped: true };
+
+  try {
+    await Promise.all(
+      Array.from(targets).map((uid) =>
+        setDoc(
+          doc(db, "users", uid),
+          {
+            activeSubscriptionId: cleanId,
+            latestDeviceId: cleanId,
+            updatedAt: serverTimestamp()
+          },
+          { merge: true }
+        )
+      )
+    );
+    return { success: true, activeSubscriptionId: cleanId };
+  } catch (err) {
+    console.warn("[NoteVault] Failed to save activeSubscriptionId:", err && err.message ? err.message : err);
+    return { success: false, error: err && err.message ? err.message : String(err) };
+  }
+}
+
+// Track the user's LAST active browser/device on Firebase Auth login & OneSignal subscription changes.
+// CRITICAL: When user is null (logout), NEVER clear activeSubscriptionId and NEVER call OneSignal.logout().
+if (typeof window !== "undefined") {
+  onAuthStateChanged(auth, (fbUser) => {
+    if (!fbUser || !fbUser.uid) return;
+    const immediateId = readCurrentOneSignalSubId();
+    if (immediateId) {
+      saveActiveSubscriptionId(immediateId).catch(() => {});
+    }
+    window.OneSignalDeferred = window.OneSignalDeferred || [];
+    window.OneSignalDeferred.push((OneSignal) => {
+      try {
+        const pushSub = OneSignal && OneSignal.User && OneSignal.User.PushSubscription;
+        if (!pushSub) return;
+        const currentId = typeof pushSub.id === "string" ? pushSub.id.trim() : "";
+        if (currentId && auth.currentUser && auth.currentUser.uid === fbUser.uid) {
+          saveActiveSubscriptionId(currentId).catch(() => {});
+        }
+        if (typeof pushSub.addEventListener === "function") {
+          const onChange = (event) => {
+            if (!auth.currentUser) return;
+            const nextId =
+              (event && event.current && typeof event.current.id === "string" && event.current.id.trim()) ||
+              (typeof pushSub.id === "string" ? pushSub.id.trim() : "");
+            if (nextId) {
+              saveActiveSubscriptionId(nextId).catch(() => {});
+            }
+          };
+          if (!window.__noteVaultAuthSubListenerAttached) {
+            window.__noteVaultAuthSubListenerAttached = true;
+            pushSub.addEventListener("change", onChange);
+          }
+        }
+      } catch (_e) {}
+    });
+  });
+}
+
+async function handleApiPostWithAuth(params = {}) {
+  const fbUser = auth.currentUser;
+  const enriched =
+    fbUser && fbUser.uid && !params.firebaseUid
+      ? { ...params, firebaseUid: String(fbUser.uid).trim() }
+      : params;
+  return backend.handleApiPost(enriched);
+}
 
 async function resolveSubscriptionId(options = {}) {
   let resolvedSubId = String(options.subscriptionId || options.latestDeviceId || "").trim();
@@ -609,7 +707,8 @@ const NoteVaultBackend = {
   testConnection,
   getFirestoreDb: () => db,
   handleApiGet: backend.handleApiGet,
-  handleApiPost: backend.handleApiPost,
+  handleApiPost: handleApiPostWithAuth,
+  saveActiveSubscriptionId,
   signUpWithEmail,
   resendVerificationEmail,
   signInWithEmail,
@@ -638,6 +737,7 @@ export {
   db,
   auth,
   testConnection,
+  saveActiveSubscriptionId,
   signUpWithEmail,
   resendVerificationEmail,
   signInWithEmail,
