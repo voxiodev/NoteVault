@@ -507,7 +507,11 @@
               reg.update().catch(() => {});
             }, 30 * 60 * 1000);
           })
-          .catch(() => {});
+          .catch((swErr) => {
+            if (typeof console !== "undefined" && typeof console.error === "function") {
+              console.error("[OneSignal/PWA] Service worker registration failed:", swErr && swErr.message ? swErr.message : swErr);
+            }
+          });
       };
 
       if (document.readyState === "complete") {

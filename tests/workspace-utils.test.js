@@ -722,10 +722,41 @@ test("OneSignal config, subscriptionId extraction, and reminder payload attachme
   assert.deepEqual(ghCfg.serviceWorkerParam, { scope: "/SheetKeep/" });
   assert.equal(ghCfg.allowLocalhostAsSecureOrigin, false);
 
+  const ghGenericCfg = getOneSignalConfig("/NoteVault/index.html", "myuser.github.io");
+  assert.equal(ghGenericCfg.serviceWorkerPath, "NoteVault/OneSignalSDKWorker.js");
+  assert.deepEqual(ghGenericCfg.serviceWorkerParam, { scope: "/NoteVault/" });
+  assert.equal(ghGenericCfg.allowLocalhostAsSecureOrigin, false);
+
   const localCfg = getOneSignalConfig("/", "localhost");
   assert.equal(localCfg.serviceWorkerPath, "OneSignalSDKWorker.js");
   assert.deepEqual(localCfg.serviceWorkerParam, { scope: "/" });
   assert.equal(localCfg.allowLocalhostAsSecureOrigin, true);
+
+  const { formatOneSignalScheduleToast } = require("../js/workspace-utils.js");
+  const okToast = formatOneSignalScheduleToast({ ok: true, id: "notif-abc-123", subscriptionId: "sub-99998888" });
+  assert.equal(okToast.type, "success");
+  assert.match(okToast.message, /Scheduled ID: notif-abc-123/);
+
+  const noIdToast = formatOneSignalScheduleToast({ ok: true, id: "", status: 200 });
+  assert.equal(noIdToast.type, "warning");
+  assert.match(noIdToast.title, /No ID/i);
+
+  const notFoundToast = formatOneSignalScheduleToast({ ok: false, status: 404, message: "Not Found" });
+  assert.equal(notFoundToast.type, "error");
+  assert.match(notFoundToast.title, /404/);
+  assert.match(notFoundToast.message, /GitHub Pages/i);
+
+  const keyMissingToast = formatOneSignalScheduleToast({ ok: false, status: 503, code: "ONESIGNAL_KEY_MISSING" });
+  assert.equal(keyMissingToast.type, "error");
+  assert.match(keyMissingToast.title, /Key Missing/i);
+
+  const subMissingToast = formatOneSignalScheduleToast({ ok: false, status: 409, code: "SUBSCRIPTION_MISSING" });
+  assert.equal(subMissingToast.type, "warning");
+  assert.match(subMissingToast.title, /Not Subscribed/i);
+
+  const netToast = formatOneSignalScheduleToast({ ok: false, code: "NETWORK_ERROR", message: "Failed to fetch" });
+  assert.equal(netToast.type, "error");
+  assert.match(netToast.message, /Failed to fetch/);
 
   assert.equal(
     getSafeOneSignalSubscriptionId({ User: { PushSubscription: { id: "  sub-12345  " } } }),

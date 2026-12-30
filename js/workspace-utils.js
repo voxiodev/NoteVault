@@ -1283,13 +1283,87 @@
   function getOneSignalConfig(pathname, hostname) {
     const pathStr = String(pathname || "");
     const hostStr = String(hostname || "").toLowerCase();
-    const isSheetKeepSubpath = pathStr === "/SheetKeep" || pathStr.indexOf("/SheetKeep/") === 0;
     const isLocalhost = hostStr === "localhost" || hostStr === "127.0.0.1";
+    const isGithubPages = hostStr.endsWith(".github.io");
+    let subpath = "";
+    if (pathStr === "/SheetKeep" || pathStr.indexOf("/SheetKeep/") === 0) {
+      subpath = "SheetKeep";
+    } else if (isGithubPages) {
+      const seg = pathStr.replace(/^\/+/, "").split("/")[0] || "";
+      if (seg && !/\.html?$/i.test(seg)) {
+        subpath = seg;
+      }
+    }
     return {
       appId: "a3352f2b-4b7c-4881-9e04-8408185d504c",
-      serviceWorkerPath: isSheetKeepSubpath ? "SheetKeep/OneSignalSDKWorker.js" : "OneSignalSDKWorker.js",
-      serviceWorkerParam: { scope: isSheetKeepSubpath ? "/SheetKeep/" : "/" },
+      serviceWorkerPath: subpath ? subpath + "/OneSignalSDKWorker.js" : "OneSignalSDKWorker.js",
+      serviceWorkerParam: { scope: subpath ? "/" + subpath + "/" : "/" },
       allowLocalhostAsSecureOrigin: isLocalhost
+    };
+  }
+
+  function formatOneSignalScheduleToast(outcome) {
+    const info = outcome && typeof outcome === "object" ? outcome : {};
+    if (info.ok) {
+      const notifId = String(info.id || "").trim();
+      const targetSub = String(info.subscriptionId || "").trim();
+      if (notifId) {
+        return {
+          type: "success",
+          title: "OneSignal Reminder Scheduled",
+          message: "Scheduled ID: " + notifId + (targetSub ? " → device " + targetSub.slice(0, 8) + "…" : ""),
+          durationMs: 7000
+        };
+      }
+      return {
+        type: "warning",
+        title: "OneSignal Returned No ID",
+        message: "API returned HTTP " + (info.status || 200) + " without a notification ID. Check if the device subscription is active in OneSignal.",
+        durationMs: 8000
+      };
+    }
+
+    const code = String(info.code || "").trim();
+    const status = Number(info.status || 0);
+    const detail = String(info.message || info.error || "").trim();
+
+    if (code === "ONESIGNAL_KEY_MISSING" || status === 503) {
+      return {
+        type: "error",
+        title: "OneSignal Key Missing",
+        message: detail || "ONESIGNAL_REST_API_KEY is not set on the server environment.",
+        durationMs: 9000
+      };
+    }
+    if (code === "SUBSCRIPTION_MISSING" || status === 409) {
+      return {
+        type: "warning",
+        title: "Device Not Subscribed",
+        message: detail || "No OneSignal PushSubscription.id saved for this account yet. Click Enable Notifications first.",
+        durationMs: 8000
+      };
+    }
+    if (status === 404) {
+      return {
+        type: "error",
+        title: "Push API Endpoint Not Found (404)",
+        message: "No backend server at ./api/onesignal/notifications (common on GitHub Pages). Deploy Firebase Cloud Functions (functions/index.js) with ONESIGNAL_REST_API_KEY.",
+        durationMs: 10000
+      };
+    }
+    if (code === "NETWORK_ERROR") {
+      return {
+        type: "error",
+        title: "OneSignal Network / CORS Error",
+        message: detail || "Browser could not reach the notification endpoint.",
+        durationMs: 9000
+      };
+    }
+    return {
+      type: "error",
+      title: "OneSignal Schedule Failed" + (status ? " (" + status + ")" : ""),
+      message: detail || "Unknown error while scheduling OneSignal notification.",
+      durationMs: 9000
     };
   }
 
@@ -1714,6 +1788,7 @@
     serializeNoteAttachments: serializeNoteAttachments,
     parseNoteAttachments: parseNoteAttachments,
     getOneSignalConfig: getOneSignalConfig,
+    formatOneSignalScheduleToast: formatOneSignalScheduleToast,
     getSafeOneSignalSubscriptionId: getSafeOneSignalSubscriptionId,
     extractSubscriptionIdFromChangeEvent: extractSubscriptionIdFromChangeEvent,
     attachSubscriptionId: attachSubscriptionId,

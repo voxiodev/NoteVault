@@ -15,7 +15,7 @@
   <meta name="apple-mobile-web-app-title" content="NoteVault" />
   <meta name="format-detection" content="telephone=no" />
   <meta name="msapplication-TileColor" content="#0B0F17" />
-  <link rel="manifest" href="./manifest.json?v=158" />
+  <link rel="manifest" href="./manifest.json?v=159" />
   <link rel="icon" type="image/svg+xml" href="./icons/notevault-icon.svg?v=124" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=124" />
   <link rel="icon" type="image/png" sizes="512x512" href="./icons/icon-512.png?v=124" />
@@ -46,77 +46,131 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./css/tailwind.css?v=158" />
+  <link rel="stylesheet" href="./css/tailwind.css?v=159" />
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=158" />
+  <link rel="stylesheet" href="./css/style.css?v=159" />
   <!-- OneSignal Web Push Notifications (v16 SDK) -->
   <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
   <script>
     window.OneSignalDeferred = window.OneSignalDeferred || [];
-    OneSignalDeferred.push(async function(OneSignal) {
-      await OneSignal.init({
+    window.__sheetKeepOneSignalReady = false;
+    window.__sheetKeepOneSignalInitError = "";
+    window.__sheetKeepOneSignalConfig = null;
+    window.__sheetKeepOneSignalSwStatus = "checking";
+
+    (function () {
+      var pathname = String(window.location.pathname || "/");
+      var hostname = String(window.location.hostname || "").toLowerCase();
+      var isGithubPages = hostname.endsWith(".github.io");
+      var subpath = "";
+      if (pathname === "/SheetKeep" || pathname.indexOf("/SheetKeep/") === 0) {
+        subpath = "SheetKeep";
+      } else if (isGithubPages) {
+        var seg = pathname.replace(/^\/+/, "").split("/")[0] || "";
+        if (seg && !/\.html?$/i.test(seg)) {
+          subpath = seg;
+        }
+      }
+      var swPath = subpath ? subpath + "/OneSignalSDKWorker.js" : "OneSignalSDKWorker.js";
+      var swScope = subpath ? "/" + subpath + "/" : "/";
+      var swCheckUrl = "/" + swPath;
+      var osConfig = {
         appId: "a3352f2b-4b7c-4881-9e04-8408185d504c",
-        allowLocalhostAsSecureOrigin: true
-      });
-    });
-  </script>
-  <script>
-    window.OneSignalDeferred = window.OneSignalDeferred || [];
-    window.OneSignalDeferred.push(async function (OneSignal) {
-      window.__sheetKeepOneSignalConfig = {
-        appId: "a3352f2b-4b7c-4881-9e04-8408185d504c",
+        serviceWorkerPath: swPath,
+        serviceWorkerParam: { scope: swScope },
         allowLocalhostAsSecureOrigin: true
       };
-      window.__sheetKeepOneSignalReady = true;
-      window.__sheetKeepOneSignalInitError = "";
+      window.__sheetKeepOneSignalConfig = osConfig;
 
-      function saveCapturedSubId(rawId) {
-        var clean = typeof rawId === "string" ? rawId.trim() : "";
-        if (!clean) return "";
-        window.__sheetKeepOneSignalSubId = clean;
+      // Probe OneSignalSDKWorker.js accessibility immediately so 404s on GitHub Pages are obvious in Console
+      if (typeof window.fetch === "function") {
+        window.fetch(swCheckUrl, { method: "HEAD", cache: "no-store" })
+          .then(function (resp) {
+            window.__sheetKeepOneSignalSwStatus = resp.ok ? ("ok:" + resp.status) : ("error:" + resp.status);
+            if (resp.ok) {
+              console.info("[OneSignal] Service worker accessible:", swCheckUrl, "(HTTP " + resp.status + ", scope: " + swScope + ")");
+            } else {
+              console.error("[OneSignal] Service worker NOT accessible:", swCheckUrl, "(HTTP " + resp.status + "). Check GitHub Pages deployment path!");
+            }
+          })
+          .catch(function (err) {
+            window.__sheetKeepOneSignalSwStatus = "network-error";
+            console.error("[OneSignal] Service worker probe failed:", swCheckUrl, err);
+          });
+      }
+
+      window.OneSignalDeferred.push(async function (OneSignal) {
+        function saveCapturedSubId(rawId) {
+          var clean = typeof rawId === "string" ? rawId.trim() : "";
+          if (!clean) return "";
+          window.__sheetKeepOneSignalSubId = clean;
+          try {
+            window.localStorage.setItem("sheetkeep_onesignal_sub_id", clean);
+          } catch (_e) {}
+          if (typeof window.__onSheetKeepSubscriptionChange === "function") {
+            window.__onSheetKeepSubscriptionChange(clean);
+          }
+          return clean;
+        }
+
         try {
-          window.localStorage.setItem("sheetkeep_onesignal_sub_id", clean);
-        } catch (_e) {}
-        if (typeof window.__onSheetKeepSubscriptionChange === "function") {
-          window.__onSheetKeepSubscriptionChange(clean);
+          await OneSignal.init(osConfig);
+          window.__sheetKeepOneSignalReady = true;
+          window.__sheetKeepOneSignalInitError = "";
+          console.info("[OneSignal] Initialized successfully", {
+            appId: osConfig.appId,
+            serviceWorkerPath: swPath,
+            scope: swScope,
+            subscriptionId: (OneSignal.User && OneSignal.User.PushSubscription && OneSignal.User.PushSubscription.id) || null,
+            optedIn: (OneSignal.User && OneSignal.User.PushSubscription && OneSignal.User.PushSubscription.optedIn) || false,
+            osPermission: OneSignal.Notifications ? OneSignal.Notifications.permission : "unknown",
+            browserPermission: typeof Notification !== "undefined" ? Notification.permission : "unsupported"
+          });
+        } catch (initErr) {
+          var msg = (initErr && initErr.message) ? String(initErr.message) : String(initErr || "Unknown OneSignal init error");
+          window.__sheetKeepOneSignalReady = false;
+          window.__sheetKeepOneSignalInitError = msg;
+          console.error("[OneSignal] OneSignal.init() FAILED:", msg, osConfig);
+          return;
         }
-        return clean;
-      }
 
-      try {
-        if (OneSignal && OneSignal.User && OneSignal.User.PushSubscription) {
-          if (OneSignal.User.PushSubscription.id) {
-            saveCapturedSubId(OneSignal.User.PushSubscription.id);
-          }
-          if (typeof OneSignal.User.PushSubscription.addEventListener === "function") {
-            OneSignal.User.PushSubscription.addEventListener("change", function (event) {
-              var nextId = (event && event.current && event.current.id) ||
-                (OneSignal.User && OneSignal.User.PushSubscription && OneSignal.User.PushSubscription.id) ||
-                "";
-              if (nextId) {
-                saveCapturedSubId(nextId);
-              } else if (event && event.current && event.current.optedIn === false) {
-                window.__sheetKeepOneSignalSubId = "";
-                try {
-                  window.localStorage.removeItem("sheetkeep_onesignal_sub_id");
-                } catch (_e) {}
-                if (typeof window.__onSheetKeepSubscriptionChange === "function") {
-                  window.__onSheetKeepSubscriptionChange("");
+        try {
+          if (OneSignal && OneSignal.User && OneSignal.User.PushSubscription) {
+            if (OneSignal.User.PushSubscription.id) {
+              saveCapturedSubId(OneSignal.User.PushSubscription.id);
+            }
+            if (typeof OneSignal.User.PushSubscription.addEventListener === "function") {
+              OneSignal.User.PushSubscription.addEventListener("change", function (event) {
+                var nextId = (event && event.current && event.current.id) ||
+                  (OneSignal.User && OneSignal.User.PushSubscription && OneSignal.User.PushSubscription.id) ||
+                  "";
+                console.info("[OneSignal] PushSubscription changed:", {
+                  id: nextId || null,
+                  optedIn: event && event.current ? event.current.optedIn : undefined
+                });
+                if (nextId) {
+                  saveCapturedSubId(nextId);
+                } else if (event && event.current && event.current.optedIn === false) {
+                  window.__sheetKeepOneSignalSubId = "";
+                  try {
+                    window.localStorage.removeItem("sheetkeep_onesignal_sub_id");
+                  } catch (_e) {}
+                  if (typeof window.__onSheetKeepSubscriptionChange === "function") {
+                    window.__onSheetKeepSubscriptionChange("");
+                  }
                 }
-              }
-            });
+              });
+            }
           }
+        } catch (subErr) {
+          console.error("[OneSignal] PushSubscription listener failed:", subErr);
         }
-      } catch (subErr) {
-        if (typeof console !== "undefined" && console.error) {
-          console.error("[NoteVault] OneSignal PushSubscription listener failed:", subErr);
-        }
-      }
 
-      if (typeof window.__onSheetKeepOneSignalReady === "function") {
-        window.__onSheetKeepOneSignalReady(OneSignal);
-      }
-    });
+        if (typeof window.__onSheetKeepOneSignalReady === "function") {
+          window.__onSheetKeepOneSignalReady(OneSignal);
+        }
+      });
+    })();
   </script>
 </head>
 <body id="app-body" class="min-h-[100dvh] flex flex-col overflow-x-clip bg-[#0B0F17] text-slate-100">
@@ -2424,13 +2478,13 @@
   <!-- Top-Right Floating Notification Center -->
   <div id="notification-center" aria-label="Notifications" class="fixed top-3 right-3 sm:top-4 sm:right-4 z-[70] flex flex-col items-end gap-2.5 w-[calc(100vw-1.5rem)] max-w-[320px] sm:max-w-[360px] pointer-events-none"></div>
 
-  <script src="./js/auth-session.js?v=158"></script>
-  <script src="./js/pwa.js?v=158"></script>
-  <script src="./js/workspace-utils.js?v=158"></script>
-  <script src="./js/note-backgrounds.js?v=158"></script>
-  <script type="module" src="./js/firebase-store.js?v=158"></script>
-  <script type="module" src="./js/drive-upload.js?v=158"></script>
-  <script src="./js/script.js?v=158"></script>
+  <script src="./js/auth-session.js?v=159"></script>
+  <script src="./js/pwa.js?v=159"></script>
+  <script src="./js/workspace-utils.js?v=159"></script>
+  <script src="./js/note-backgrounds.js?v=159"></script>
+  <script type="module" src="./js/firebase-store.js?v=159"></script>
+  <script type="module" src="./js/drive-upload.js?v=159"></script>
+  <script src="./js/script.js?v=159"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {
