@@ -338,6 +338,19 @@ app.put('/api/shares/collaborator/:ownerId/:noteId', (req, res) => {
   return res.json({ success: true, data: result.data });
 });
 
+app.post('/api/schedule-notification', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!isValidCsrfRequest(req)) {
+    return res.status(403).json({ success: false, code: 'FORBIDDEN_ORIGIN', message: 'Forbidden origin.' });
+  }
+  const { handleScheduleNotification } = require('./lib/schedule-notification-core');
+  const result = await handleScheduleNotification({
+    body: req.body || {},
+    env: process.env
+  });
+  return res.status(result.status).json(result.body);
+});
+
 app.use('/css', express.static(path.join(__dirname, 'css'), noCacheStaticOptions));
 app.use('/js', express.static(path.join(__dirname, 'js'), noCacheStaticOptions));
 app.use('/icons', express.static(path.join(__dirname, 'icons'), { maxAge: '1d' }));

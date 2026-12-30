@@ -44,12 +44,12 @@ import {
   signOut
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 
-import { FIREBASE_CONFIG } from "./firebase-config.js?v=157";
+import { FIREBASE_CONFIG } from "./firebase-config.js?v=158";
 import {
   createFirestoreBackend,
   mapFirebaseAuthErrorMessage,
   mapGoogleAuthErrorMessage
-} from "./firebase-backend-core.js?v=157";
+} from "./firebase-backend-core.js?v=158";
 
 const OperationType = {
   CREATE: "create",
@@ -189,7 +189,7 @@ const backend = createFirestoreBackend({
 testConnection();
 
 async function resolveSubscriptionId(options = {}) {
-  let resolvedSubId = String(options.subscriptionId || options.latestDeviceId || "").trim();
+  let resolvedSubId = String(options.subscriptionId || options.lastDeviceId || options.latestDeviceId || "").trim();
   if (!resolvedSubId && typeof options.getSubscriptionId === "function") {
     try {
       resolvedSubId = String((await options.getSubscriptionId()) || "").trim();
@@ -256,6 +256,7 @@ async function signUpWithEmail(options = {}) {
     emailVerified: !!fbUser.emailVerified,
     theme,
     last_device_id: resolvedSubId,
+    lastDeviceId: resolvedSubId,
     latestDeviceId: resolvedSubId,
     subscriptionId: resolvedSubId
   });
@@ -340,6 +341,7 @@ async function signInWithEmail(options = {}) {
           emailVerified: !!fbUser.emailVerified,
           theme,
           last_device_id: resolvedSubId,
+          lastDeviceId: resolvedSubId,
           latestDeviceId: resolvedSubId,
           subscriptionId: resolvedSubId
         });
@@ -370,6 +372,7 @@ async function signInWithEmail(options = {}) {
     email: identifier,
     password,
     last_device_id: resolvedSubId,
+    lastDeviceId: resolvedSubId,
     latestDeviceId: resolvedSubId,
     subscriptionId: resolvedSubId
   });
@@ -623,6 +626,7 @@ async function signInWithGooglePopup(options = {}) {
     googleUid: String(fbUser.uid || "").trim(),
     theme,
     last_device_id: resolvedSubId,
+    lastDeviceId: resolvedSubId,
     latestDeviceId: resolvedSubId,
     subscriptionId: resolvedSubId
   });

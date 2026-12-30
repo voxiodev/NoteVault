@@ -928,3 +928,64 @@ test("Google Sign-In creates new Gmail profiles with merge:true and links existi
   assert.equal(fetchLinked.data[0].Title, "Important Old Note");
   assert.equal(fetchLinked.data[0].Category, "KeepMe");
 });
+
+test("Single-device lastDeviceId saves on login, overwrites on new device login, stays intact on manual logout, and routes reminders", async () => {
+  const { backend, store } = await createTestHarness();
+
+  const reg = await backend.handleApiPost({
+    action: "firebase_register",
+    fullName: "Push User",
+    email: "pushuser@example.com",
+    firebaseUid: "fb_uid_push",
+    lastDeviceId: "device-sub-desktop-1"
+  });
+  assert.equal(reg.success, true);
+  assert.equal(reg.data.lastDeviceId, "device-sub-desktop-1");
+  assert.equal(store.collections.get("users").get(reg.data.userId).lastDeviceId, "device-sub-desktop-1");
+
+  // Second device login overwrites lastDeviceId
+  const phoneLogin = await backend.handleApiPost({
+    action: "firebase_login",
+    email: "pushuser@example.com",
+    firebaseUid: "fb_uid_push",
+    lastDeviceId: "device-sub-phone-2"
+  });
+  assert.equal(phoneLogin.success, true);
+  assert.equal(phoneLogin.data.lastDeviceId, "device-sub-phone-2");
+  assert.equal(store.collections.get("users").get(reg.data.userId).lastDeviceId, "device-sub-phone-2");
+
+  // Manual logout MUST keep lastDeviceId intact while clearing sessionToken
+  const logoutRes = await backend.handleApiPost({
+    action: "logout",
+    userId: reg.data.userId,
+    sessionToken: phoneLogin.data.sessionToken
+  });
+  assert.equal(logoutRes.success, true);
+  const afterLogout = store.collections.get("users").get(reg.data.userId);
+  assert.equal(afterLogout.sessionToken, "");
+  assert.equal(afterLogout.lastDeviceId, "device-sub-phone-2");
+  assert.equal(afterLogout.latestDeviceId, "device-sub-phone-2");
+
+  // Next login with no fresh subscriptionId preserves existing lastDeviceId
+  const relogin = await backend.handleApiPost({
+    action: "firebase_login",
+    email: "pushuser@example.com",
+    firebaseUid: "fb_uid_push"
+  });
+  assert.equal(relogin.success, true);
+  assert.equal(relogin.data.lastDeviceId, "device-sub-phone-2");
+
+  // Adding a note with a reminder without explicit subscriptionId routes to user.lastDeviceId
+  const futureIso = new Date(Date.now() + 3600 * 1000).toISOString();
+  const noteRes = await backend.handleApiPost({
+    action: "add",
+    userId: reg.data.userId,
+    sessionToken: relogin.data.sessionToken,
+    title: "Evening Walk",
+    content: "Go at 7 PM",
+    reminderAt: futureIso
+  });
+  assert.equal(noteRes.success, true);
+  assert.equal(noteRes.data.Subscription_ID, "device-sub-phone-2");
+});
+

@@ -19,6 +19,7 @@ service cloud.firestore {
         && isNonEmptyString(data.passwordHash, 256)
         && (!('sessionToken' in data) || isOptionalString(data.sessionToken, 256))
         && (!('avatarUrl' in data) || isOptionalString(data.avatarUrl, 512))
+        && (!('lastDeviceId' in data) || isOptionalString(data.lastDeviceId, 180))
         && (!('latestDeviceId' in data) || isOptionalString(data.latestDeviceId, 180));
     }
 
