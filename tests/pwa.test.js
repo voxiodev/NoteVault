@@ -2,7 +2,14 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const pwa = require("../js/pwa.js");
+const { pathToFileURL } = require("node:url");
+
+let pwa;
+test.before(async () => {
+  pwa = await import(
+    pathToFileURL(path.join(__dirname, "..", "js", "pwa.js")).href
+  );
+});
 
 test("isStandaloneMode detects standalone display-mode, iOS standalone, and TWA referrer", () => {
   assert.equal(

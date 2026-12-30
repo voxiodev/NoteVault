@@ -1,6 +1,14 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const auth = require("../js/auth-session.js");
+const path = require("node:path");
+const { pathToFileURL } = require("node:url");
+
+let auth;
+test.before(async () => {
+  auth = await import(
+    pathToFileURL(path.join(__dirname, "..", "js", "auth-session.js")).href
+  );
+});
 
 function createMemoryStorage() {
   const map = new Map();

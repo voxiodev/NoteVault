@@ -1,13 +1,5 @@
-(function (root, factory) {
-  const api = factory();
-  if (typeof module !== "undefined" && module.exports) {
-    module.exports = api;
-  }
-  if (root) {
-    root.SheetKeepAuth = api;
-  }
-})(typeof window !== "undefined" ? window : globalThis, function () {
-  const AUTH_STORAGE_KEY = "sheetkeep_auth_session";
+// NoteVault Auth Session Helpers (ES Module)
+const AUTH_STORAGE_KEY = "sheetkeep_auth_session";
 
   function sanitizeAuthSession(input) {
     if (!input || typeof input !== "object") return null;
@@ -147,14 +139,30 @@
     return /unauthorized|invalid session|another device/i.test(msg);
   }
 
-  return {
-    AUTH_STORAGE_KEY,
-    DEFAULT_SERVER_SESSION_TIMEOUT_MS,
-    sanitizeAuthSession,
-    savePersistedSession,
-    loadPersistedSession,
-    clearPersistedSession,
-    resolveInitialAuthState,
-    isUnauthorizedSessionResponse
-  };
-});
+const SheetKeepAuth = {
+  AUTH_STORAGE_KEY,
+  DEFAULT_SERVER_SESSION_TIMEOUT_MS,
+  sanitizeAuthSession,
+  savePersistedSession,
+  loadPersistedSession,
+  clearPersistedSession,
+  resolveInitialAuthState,
+  isUnauthorizedSessionResponse
+};
+
+if (typeof window !== "undefined") {
+  window.SheetKeepAuth = SheetKeepAuth;
+}
+
+export {
+  AUTH_STORAGE_KEY,
+  DEFAULT_SERVER_SESSION_TIMEOUT_MS,
+  sanitizeAuthSession,
+  savePersistedSession,
+  loadPersistedSession,
+  clearPersistedSession,
+  resolveInitialAuthState,
+  isUnauthorizedSessionResponse
+};
+
+export default SheetKeepAuth;

@@ -783,7 +783,7 @@
     </section>
   </main>
 
-  <script type="module" src="./js/firebase-store.js?v=158"></script>
+  <script type="module" src="./js/firebase-store.js?v=159"></script>
   <script>
     (function () {
       const DASHBOARD_URL = "./index.html";
@@ -867,7 +867,7 @@
           if (window.NoteVaultBackend.ready) await window.NoteVaultBackend.ready;
           return window.NoteVaultBackend;
         }
-        const mod = await import("./js/firebase-store.js?v=158");
+        const mod = await import("./js/firebase-store.js?v=159");
         const backend = (mod && (mod.NoteVaultBackend || mod.default)) || window.NoteVaultBackend;
         if (backend && backend.ready) await backend.ready;
         if (!backend) throw new Error("Firebase backend failed to load.");

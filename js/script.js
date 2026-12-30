@@ -1,6 +1,17 @@
 // =========================================================================
 // NoteVault Client — Firebase Authentication + Cloud Firestore
 // =========================================================================
+import SheetKeepAuth from "./auth-session.js?v=159";
+import SheetKeepPWA from "./pwa.js?v=159";
+import SheetKeepUtils from "./workspace-utils.js?v=159";
+import SheetKeepThemes from "./note-backgrounds.js?v=159";
+
+if (typeof window !== "undefined") {
+  window.SheetKeepAuth = SheetKeepAuth;
+  window.SheetKeepPWA = SheetKeepPWA;
+  window.SheetKeepUtils = SheetKeepUtils;
+  window.SheetKeepThemes = SheetKeepThemes;
+}
 
 // Dark & Light bento color themes mapped 1:1 to backend ALLOWED_COLORS
 const NOTE_COLORS = [
@@ -706,7 +717,7 @@ async function ensureFirestoreBackend() {
     }
     return window.NoteVaultBackend;
   }
-  const mod = await import("./firebase-store.js?v=158");
+  const mod = await import("./firebase-store.js?v=159");
   const backend = (mod && (mod.NoteVaultBackend || mod.default)) || (typeof window !== "undefined" ? window.NoteVaultBackend : null);
   if (backend && backend.ready) {
     await backend.ready;

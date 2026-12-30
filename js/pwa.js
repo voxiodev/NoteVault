@@ -1,13 +1,5 @@
-(function (root, factory) {
-  const api = factory();
-  if (typeof module !== "undefined" && module.exports) {
-    module.exports = api;
-  }
-  if (root) {
-    root.SheetKeepPWA = api;
-  }
-})(typeof window !== "undefined" ? window : globalThis, function () {
-  const OFFLINE_BANNER_MESSAGE = "No internet connection. Please check your network.";
+// NoteVault PWA Helpers (ES Module)
+const OFFLINE_BANNER_MESSAGE = "No internet connection. Please check your network.";
 
   function isStandaloneMode(win) {
     const w = win || (typeof window !== "undefined" ? window : null);
@@ -534,16 +526,34 @@
     };
   }
 
-  return {
-    OFFLINE_BANNER_MESSAGE,
-    isStandaloneMode,
-    detectPlatform,
-    shouldShowInstallButton,
-    resolveInstallAction,
-    getConnectivityState,
-    buildManifestConfig,
-    generateCanvasIconDataUrl,
-    ensureIconsAndManifest,
-    initPWA
-  };
-});
+const SheetKeepPWA = {
+  OFFLINE_BANNER_MESSAGE,
+  isStandaloneMode,
+  detectPlatform,
+  shouldShowInstallButton,
+  resolveInstallAction,
+  getConnectivityState,
+  buildManifestConfig,
+  generateCanvasIconDataUrl,
+  ensureIconsAndManifest,
+  initPWA
+};
+
+if (typeof window !== "undefined") {
+  window.SheetKeepPWA = SheetKeepPWA;
+}
+
+export {
+  OFFLINE_BANNER_MESSAGE,
+  isStandaloneMode,
+  detectPlatform,
+  shouldShowInstallButton,
+  resolveInstallAction,
+  getConnectivityState,
+  buildManifestConfig,
+  generateCanvasIconDataUrl,
+  ensureIconsAndManifest,
+  initPWA
+};
+
+export default SheetKeepPWA;

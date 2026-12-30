@@ -1,15 +1,6 @@
-// Keep-style Note Colors & Scenic Illustrated Backgrounds for NoteVault
-(function (root, factory) {
-  const api = factory();
-  if (typeof module !== "undefined" && module.exports) {
-    module.exports = api;
-  }
-  if (root) {
-    root.SheetKeepThemes = api;
-  }
-})(typeof window !== "undefined" ? window : globalThis, function () {
-  // Rainbow note palette in exact order: Default, Red, Orange, Yellow, Green, Blue, Indigo, Violet
-  const SHEET_COLORS = [
+// Keep-style Note Colors & Scenic Illustrated Backgrounds for NoteVault (ES Module)
+// Rainbow note palette in exact order: Default, Red, Orange, Yellow, Green, Blue, Indigo, Violet
+const SHEET_COLORS = [
     {
       key: "white",
       label: "Default",
@@ -525,13 +516,28 @@
     return BACKGROUNDS.find((b) => b.key === lower && !b.isCustomPreset) || BACKGROUNDS[0];
   }
 
-  return {
-    SHEET_COLORS,
-    BACKGROUNDS,
-    CUSTOM_GRADIENTS,
-    parseCustomGradientKey,
-    normalizeBackgroundKey,
-    getSheetColor,
-    getBackgroundTheme
-  };
-});
+const SheetKeepThemes = {
+  SHEET_COLORS,
+  BACKGROUNDS,
+  CUSTOM_GRADIENTS,
+  parseCustomGradientKey,
+  normalizeBackgroundKey,
+  getSheetColor,
+  getBackgroundTheme
+};
+
+if (typeof window !== "undefined") {
+  window.SheetKeepThemes = SheetKeepThemes;
+}
+
+export {
+  SHEET_COLORS,
+  BACKGROUNDS,
+  CUSTOM_GRADIENTS,
+  parseCustomGradientKey,
+  normalizeBackgroundKey,
+  getSheetColor,
+  getBackgroundTheme
+};
+
+export default SheetKeepThemes;

@@ -1,7 +1,12 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const {
-  DEFAULT_STORAGE_QUOTA_BYTES,
+const path = require("node:path");
+const { pathToFileURL } = require("node:url");
+
+let utilsMod;
+let themesMod;
+
+let DEFAULT_STORAGE_QUOTA_BYTES,
   computeNotesByteSize,
   formatStorageBytes,
   computeStoragePercent,
@@ -53,8 +58,71 @@ const {
   computeAvatarCropSourceRect,
   computeAvatarPinchZoom,
   resolveAuthoritativeProfileFields,
-  computeNextLightboxZoom
-} = require("../js/workspace-utils.js");
+  computeNextLightboxZoom;
+
+test.before(async () => {
+  utilsMod = await import(
+    pathToFileURL(path.join(__dirname, "..", "js", "workspace-utils.js")).href
+  );
+  themesMod = await import(
+    pathToFileURL(path.join(__dirname, "..", "js", "note-backgrounds.js")).href
+  );
+  ({
+    DEFAULT_STORAGE_QUOTA_BYTES,
+    computeNotesByteSize,
+    formatStorageBytes,
+    computeStoragePercent,
+    escapeCsvCell,
+    buildNotesCsv,
+    buildNotesJson,
+    isNotePinned,
+    isReminderUrgentForSort,
+    sortActiveNotes,
+    mergePinOverrides,
+    buildSharePayload,
+    resolveAppBaseUrl,
+    buildPublicShareLink,
+    generateClientShareToken,
+    computeHorizontalWheelDelta,
+    parseNoteTags,
+    collectTagsWithCounts,
+    toggleTagSelection,
+    pruneSelectedTags,
+    noteMatchesSelectedTags,
+    formatSelectedTagsSummary,
+    evaluatePasswordStrength,
+    reconcileOptimisticNote,
+    mergeNotesWithUnsynced,
+    normalizeReminderAt,
+    toDateTimeLocalValue,
+    isReminderDue,
+    computeSnoozedReminderAt,
+    formatReminderLabel,
+    mergeReminderOverrides,
+    computeKeepReminderPresets,
+    splitISTDateAndTime,
+    combineISTDateAndTime,
+    formatKeepDateDropdownLabel,
+    formatKeepTimeDropdownLabel,
+    formatRepeatRuleLabel,
+    parseISTToMillis,
+    getTrashRetentionInfo,
+    applyTextFormat,
+    parseFormattedLines,
+    normalizeProfileEmail,
+    isValidEmailAddress,
+    shouldRequireProfileEmailOtp,
+    isCompleteSixDigitOtp,
+    matchesSignedInIdentifier,
+    getNoteShareSummary,
+    computeAvatarCoverScale,
+    clampAvatarCropOffset,
+    computeAvatarCropSourceRect,
+    computeAvatarPinchZoom,
+    resolveAuthoritativeProfileFields,
+    computeNextLightboxZoom
+  } = utilsMod);
+});
 
 test("formatStorageBytes formats bytes, KB, and MB cleanly", () => {
   assert.equal(formatStorageBytes(0), "0 B");
@@ -370,7 +438,7 @@ test("collectTagsWithCounts counts unique tags across notes sorted by frequency 
 });
 
 test("sortTagsAlphabetically arranges tags A to Z by first letter regardless of count or case", () => {
-  const { sortTagsAlphabetically } = require("../js/workspace-utils.js");
+  const { sortTagsAlphabetically } = utilsMod;
   const sample = [
     { tag: "Work", key: "work", count: 10 },
     { tag: "alpha", key: "alpha", count: 1 },
@@ -670,7 +738,7 @@ test("checklist helpers, edited short date, and Drive folder ID parser work accu
     serializeChecklistItems,
     formatEditedShortDate,
     parseDriveFolderId
-  } = require("../js/workspace-utils.js");
+  } = utilsMod;
 
   const parsed = parseFormattedLines("- [ ] Buy milk\n- [x] Call **Alex**");
   assert.equal(parsed.length, 2);
@@ -714,7 +782,7 @@ test("OneSignal config, subscriptionId extraction, and reminder payload attachme
     getSafeOneSignalSubscriptionId,
     extractSubscriptionIdFromChangeEvent,
     attachSubscriptionId
-  } = require("../js/workspace-utils.js");
+  } = utilsMod;
 
   const ghCfg = getOneSignalConfig("/SheetKeep/", "voxiodev.github.io");
   assert.equal(ghCfg.appId, "a3352f2b-4b7c-4881-9e04-8408185d504c");
@@ -768,7 +836,7 @@ test("computeNotesListSignature and computeSharesSignature are order-stable and 
   const {
     computeNotesListSignature,
     computeSharesSignature
-  } = require("../js/workspace-utils.js");
+  } = utilsMod;
 
   const n1 = { Note_ID: "N1", Title: "Alpha", Content: "One", Category: "Work", Color: "white", Status: "Active", Sort_Order: 1, Pinned: false, Reminder_At: "" };
   const n2 = { Note_ID: "N2", Title: "Beta", Content: "Two", Category: "Home", Color: "yellow", Status: "Active", Sort_Order: 2, Pinned: true, Reminder_At: "" };
@@ -797,7 +865,7 @@ test("computeNotesListSignature and computeSharesSignature are order-stable and 
 });
 
 test("shouldHideNotificationPrompt hides prompt when granted or subscribed and keeps visible otherwise", () => {
-  const { shouldHideNotificationPrompt } = require("../js/workspace-utils.js");
+  const { shouldHideNotificationPrompt } = utilsMod;
 
   assert.equal(shouldHideNotificationPrompt({ subscribed: false, permission: "default" }), false);
   assert.equal(shouldHideNotificationPrompt({ subscribed: false, permission: "denied" }), false);
@@ -813,7 +881,7 @@ test("Indian +91 mobile helpers keep immutable prefix, format digits, and valida
     extractIndianMobileDigits,
     formatIndianMobileInput,
     normalizeIndianMobileForSave
-  } = require("../js/workspace-utils.js");
+  } = utilsMod;
 
   assert.equal(formatIndianMobileInput(""), "+91 ");
   assert.equal(formatIndianMobileInput("+"), "+91 ");
@@ -840,7 +908,7 @@ test("permanent media helpers extract Drive IDs, build permanent URLs, serialize
     serializeNoteAttachments,
     parseNoteAttachments,
     computeNotesListSignature
-  } = require("../js/workspace-utils.js");
+  } = utilsMod;
 
   assert.equal(extractDriveFileId("1abcDEF_234-567"), "1abcDEF_234-567");
   assert.equal(extractDriveFileId("https://lh3.googleusercontent.com/d/1abcDEF_234-567"), "1abcDEF_234-567");
@@ -889,8 +957,8 @@ test("SheetKeepThemes supports aurora & custom gradient presets and workspace-ut
   const {
     reconcileOptimisticNote,
     computeNotesListSignature
-  } = require("../js/workspace-utils.js");
-  const themes = require("../js/note-backgrounds.js");
+  } = utilsMod;
+  const themes = themesMod;
 
   assert.ok(themes.BACKGROUNDS.some((b) => b.key === "aurora_gradient"));
   assert.ok(themes.BACKGROUNDS.some((b) => b.key === "custom_gradient" && b.isCustomPreset));
