@@ -1,6 +1,6 @@
 // Google Drive Integration for NoteVault (Firebase Auth + Client-Side Drive API v3)
 // Access tokens are kept strictly in memory and cleared on sign-out.
-import { FIREBASE_CONFIG, FIREBASE_SDK_VERSION, DRIVE_FOLDER_ID } from "./firebase-config.js?v=159";
+import { FIREBASE_CONFIG, FIREBASE_SDK_VERSION, DRIVE_FOLDER_ID } from "./firebase-config.js?v=160";
 
 const DEFAULT_DRIVE_FOLDER_ID = DRIVE_FOLDER_ID || "1xcUgdz01v8DIcY06N9hNgMhEEb4jte_H";
 const DEFAULT_DRIVE_FOLDER_URL =

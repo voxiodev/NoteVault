@@ -351,6 +351,7 @@ app.post('/api/schedule-notification', async (req, res) => {
   return res.status(result.status).json(result.body);
 });
 
+app.get('/js/package.json', (_req, res) => res.status(404).end());
 app.use('/css', express.static(path.join(__dirname, 'css'), noCacheStaticOptions));
 app.use('/js', express.static(path.join(__dirname, 'js'), noCacheStaticOptions));
 app.use('/icons', express.static(path.join(__dirname, 'icons'), { maxAge: '1d' }));
