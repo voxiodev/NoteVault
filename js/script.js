@@ -9868,10 +9868,15 @@ async function saveCroppedAvatar() {
       session.avatarUrl || prevPrefs.avatarUrl || "",
       session.avatarDriveFileId || prevPrefs.avatarDriveFileId || ""
     );
+    const targetFolderId =
+      typeof window.SheetKeepDrive.getTargetFolderId === "function"
+        ? window.SheetKeepDrive.getTargetFolderId()
+        : undefined;
     const cropped = buildCroppedAvatarPayload();
     const blob = dataUrlToBlob(cropped.dataUrl, cropped.mimeType || "image/jpeg");
     const driveUploaded = await window.SheetKeepDrive.uploadFileToDrive(blob, {
-      name: cropped.name || ("profile-photo-" + Date.now() + ".jpg"),
+      folderId: targetFolderId,
+      name: "profile-" + (session.userId || "user") + "-" + Date.now() + ".jpg",
       mimeType: "image/jpeg",
       makePublic: true
     });
@@ -9913,7 +9918,7 @@ async function saveCroppedAvatar() {
       prevDriveFileId !== nextDriveFileId &&
       typeof window.SheetKeepDrive.deleteDriveFile === "function"
     ) {
-      window.SheetKeepDrive.deleteDriveFile(prevDriveFileId).catch((driveErr) => {
+      window.SheetKeepDrive.deleteDriveFile(prevDriveFileId, { folderId: targetFolderId }).catch((driveErr) => {
         console.warn("[AvatarUpload] Old cloud avatar cleanup skipped:", driveErr);
       });
     }
@@ -10142,7 +10147,11 @@ async function handleRemoveProfileAvatar() {
       typeof window.SheetKeepDrive.deleteDriveFile === "function"
     ) {
       try {
-        await window.SheetKeepDrive.deleteDriveFile(targetDriveFileId);
+        const targetFolderId =
+          typeof window.SheetKeepDrive.getTargetFolderId === "function"
+            ? window.SheetKeepDrive.getTargetFolderId()
+            : undefined;
+        await window.SheetKeepDrive.deleteDriveFile(targetDriveFileId, { folderId: targetFolderId });
         notify("success", "Removed", "Profile photo permanently deleted.");
       } catch (driveErr) {
         const errCode = (driveErr && driveErr.code) ? String(driveErr.code) : "";

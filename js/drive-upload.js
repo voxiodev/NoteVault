@@ -239,28 +239,19 @@ async function uploadFileToDrive(fileOrBlob, options) {
   const mimeType = fileOrBlob.type || opts.mimeType || "application/octet-stream";
 
   const url =
-    "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,mimeType,size,webViewLink,webContentLink,thumbnailLink";
+    "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,mimeType,size,parents,webViewLink,webContentLink,thumbnailLink";
 
-  const sendUpload = async (includeParent) => {
-    const metadata = includeParent
-      ? { name: fileName, mimeType, parents: [folderId] }
-      : { name: fileName, mimeType };
-    const boundary = "sheetkeep_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 9);
-    const body = createDriveMultipartBody(metadata, fileOrBlob, boundary);
-    return fetch(url, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": `multipart/related; boundary=${boundary}`
-      },
-      body
-    });
-  };
-
-  let res = await sendUpload(Boolean(folderId));
-  if ((res.status === 403 || res.status === 404) && folderId) {
-    res = await sendUpload(false);
-  }
+  const metadata = { name: fileName, mimeType, parents: [folderId] };
+  const boundary = "sheetkeep_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 9);
+  const body = createDriveMultipartBody(metadata, fileOrBlob, boundary);
+  const res = await fetch(url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": `multipart/related; boundary=${boundary}`
+    },
+    body
+  });
 
   if (res.status === 401 && !opts._retriedAuth) {
     cachedAccessToken = null;
@@ -284,6 +275,14 @@ async function uploadFileToDrive(fileOrBlob, options) {
       detail = (json && json.error && json.error.message) || "";
     } catch (_err) {}
     console.error("Cloud upload failed:", res.status, detail);
+    if (res.status === 403 || res.status === 404) {
+      const err = new Error(
+        `Cannot upload to target folder (${folderId}). Please make sure the folder is shared with Editor access.`
+      );
+      err.status = res.status;
+      err.code = "FOLDER_ACCESS_DENIED";
+      throw err;
+    }
     const err = new Error("Something went wrong. Please try again.");
     err.status = res.status;
     throw err;
@@ -318,6 +317,7 @@ async function uploadFileToDrive(fileOrBlob, options) {
     id: "att_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7),
     driveFileId: data.id,
     folderId,
+    parents: Array.isArray(data.parents) ? data.parents : [folderId],
     name: data.name || fileName,
     mimeType: data.mimeType || mimeType,
     size: Number(data.size || fileOrBlob.size || 0),
@@ -402,8 +402,40 @@ async function deleteDriveFile(driveFileId, options) {
     throw err;
   }
   if (!res.ok && res.status !== 404) {
+    const targetFolderId = parseDriveFolderId(opts.folderId || DEFAULT_DRIVE_FOLDER_ID);
+    if (res.status === 403 && targetFolderId) {
+      const removeRes = await fetch(
+        "https://www.googleapis.com/drive/v3/files/" +
+          encodeURIComponent(driveFileId) +
+          "?removeParents=" +
+          encodeURIComponent(targetFolderId) +
+          "&supportsAllDrives=true",
+        {
+          method: "PATCH",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({})
+        }
+      );
+      if (removeRes.ok || removeRes.status === 404) {
+        const cached = blobUrlCache.get(driveFileId);
+        if (cached) {
+          try {
+            URL.revokeObjectURL(cached);
+          } catch (_err) {}
+          blobUrlCache.delete(driveFileId);
+        }
+        return true;
+      }
+    }
     console.error("Cloud file delete failed:", res.status);
-    const err = new Error("Something went wrong. Please try again.");
+    const err = new Error(
+      res.status === 403
+        ? `Cannot delete this file from target folder (${targetFolderId}). Ensure the folder is shared with Editor access.`
+        : "Something went wrong. Please try again."
+    );
     err.status = res.status;
     throw err;
   }
