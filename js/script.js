@@ -2865,10 +2865,29 @@ async function logoutUser(options) {
       window.history.replaceState({}, "", nextUrl.pathname + nextUrl.search + nextUrl.hash);
     } catch (e) {}
   }
+  clearLoginFormFields();
   switchAuthTab("login");
   if (!opts.silentToast) {
     showNoteVaultToast("success", "Successfully logged out.");
   }
+}
+
+function clearLoginFormFields() {
+  const loginForm = document.getElementById("login-form");
+  if (loginForm && typeof loginForm.reset === "function") {
+    loginForm.reset();
+  }
+  const emailEl = document.getElementById("login-email");
+  const passEl = document.getElementById("login-password");
+  if (emailEl) {
+    emailEl.value = "";
+    emailEl.setAttribute("autocomplete", "off");
+  }
+  if (passEl) {
+    passEl.value = "";
+    passEl.setAttribute("autocomplete", "off");
+  }
+  setPasswordFieldVisibility("login-password", "toggle-password-btn", "eye-icon", false, "password");
 }
 
 async function resolveServerNoteId(noteId) {
@@ -5825,6 +5844,7 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
         savedDeviceId || "(none)"
       );
       isSmartLoggedOut = false;
+      clearLoginFormFields();
       showNoteVaultToast("success", "Logged in securely — Redirecting to your notes...");
       enterWorkspace(res.data, res.purgedCount);
       if (!lastDeviceId) {
@@ -11687,7 +11707,7 @@ async function handleEnableNotificationsClick() {
         : "";
       if (initErr) {
         console.error("[Notifications] Init error on click:", initErr);
-        notify("error", "Notifications Unavailable", initErr.slice(0, 180));
+        notify("error", "Notifications Unavailable", initErr.slice(0, 320));
       } else {
         notify("info", "Setting Up", "Notifications are still starting up. Please try again in a moment.");
       }
