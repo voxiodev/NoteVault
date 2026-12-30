@@ -188,6 +188,16 @@ function getAccessToken() {
   return cachedAccessToken;
 }
 
+function setAccessToken(token, user) {
+  const clean = String(token || "").trim();
+  cachedAccessToken = clean || null;
+  if (user) {
+    currentUser = user;
+  }
+  emitState();
+  return getState();
+}
+
 async function ensureConnectedToken(purposeMessage) {
   if (cachedAccessToken) return cachedAccessToken;
   const state = await connectGoogleDrive();
@@ -250,6 +260,13 @@ async function uploadFileToDrive(fileOrBlob, options) {
   let res = await sendUpload(Boolean(folderId));
   if ((res.status === 403 || res.status === 404) && folderId) {
     res = await sendUpload(false);
+  }
+
+  if (res.status === 401 && !opts._retriedAuth) {
+    cachedAccessToken = null;
+    emitState();
+    const freshToken = await ensureConnectedToken("Please sign in to upload images.");
+    return uploadFileToDrive(fileOrBlob, { ...opts, token: freshToken, _retriedAuth: true });
   }
 
   if (res.status === 401) {
@@ -354,7 +371,8 @@ async function fetchDriveFileObjectUrl(driveFileId) {
   return promise;
 }
 
-async function deleteDriveFile(driveFileId) {
+async function deleteDriveFile(driveFileId, options) {
+  const opts = options && typeof options === "object" ? options : {};
   if (!driveFileId) {
     console.error("Missing file ID for deletion.");
     throw new Error("Something went wrong. Please try again.");
@@ -371,6 +389,11 @@ async function deleteDriveFile(driveFileId) {
       }
     }
   );
+  if (res.status === 401 && !opts._retriedAuth) {
+    cachedAccessToken = null;
+    emitState();
+    return deleteDriveFile(driveFileId, { ...opts, _retriedAuth: true });
+  }
   if (res.status === 401) {
     cachedAccessToken = null;
     emitState();
@@ -447,6 +470,7 @@ window.SheetKeepDrive = {
   connectGoogleDrive,
   disconnectGoogleDrive,
   getAccessToken,
+  setAccessToken,
   uploadFileToDrive,
   fetchDriveFileObjectUrl,
   deleteDriveFile,

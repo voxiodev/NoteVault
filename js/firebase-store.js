@@ -88,6 +88,7 @@ const firebaseApp = existingApp || initializeApp(FIREBASE_CONFIG, "notevault");
 const db = getFirestore(firebaseApp);
 const auth = getAuth(firebaseApp);
 const googleProvider = new GoogleAuthProvider();
+googleProvider.addScope("https://www.googleapis.com/auth/drive");
 googleProvider.setCustomParameters({ prompt: "select_account" });
 
 async function testConnection() {
@@ -615,6 +616,19 @@ async function signInWithGooglePopup(options = {}) {
       message: "Could not retrieve your Gmail address from Google. Please try again."
     };
   }
+
+  try {
+    const oauthCred = GoogleAuthProvider.credentialFromResult(credential);
+    if (
+      oauthCred &&
+      oauthCred.accessToken &&
+      typeof window !== "undefined" &&
+      window.SheetKeepDrive &&
+      typeof window.SheetKeepDrive.setAccessToken === "function"
+    ) {
+      window.SheetKeepDrive.setAccessToken(oauthCred.accessToken, fbUser);
+    }
+  } catch (_tokenErr) {}
 
   const resolvedSubId = await resolveSubscriptionId(options);
   const theme = String(options.theme || "").trim().toLowerCase() === "light" ? "light" : "dark";

@@ -744,7 +744,7 @@ async function ensureFirestoreBackend() {
     }
     return window.NoteVaultBackend;
   }
-  const mod = await import("./firebase-store.js?v=165");
+  const mod = await import("./firebase-store.js?v=166");
   const backend = (mod && (mod.NoteVaultBackend || mod.default)) || (typeof window !== "undefined" ? window.NoteVaultBackend : null);
   if (backend && backend.ready) {
     await backend.ready;
@@ -2879,6 +2879,13 @@ async function logoutUser(options) {
   if (opts.explicit !== false) {
     clearLocalSession();
     clearSessionCookie();
+  }
+  if (
+    typeof window !== "undefined" &&
+    window.SheetKeepDrive &&
+    typeof window.SheetKeepDrive.disconnectGoogleDrive === "function"
+  ) {
+    window.SheetKeepDrive.disconnectGoogleDrive().catch(() => {});
   }
   if (prevSession && !opts.skipRemoteLogout) {
     apiPost({ action: "logout", userId: prevSession.userId, sessionToken: prevSession.sessionToken }).catch(() => {});
@@ -9848,9 +9855,13 @@ async function saveCroppedAvatar() {
     notify("error", "You're Offline", "Reconnect to the internet to save your profile photo.");
     return;
   }
+  if (!window.SheetKeepDrive || typeof window.SheetKeepDrive.uploadFileToDrive !== "function") {
+    notify("error", "Upload Unavailable", "Photo storage module is not ready yet. Please reload and try again.");
+    return;
+  }
   setAvatarCropBusy(true);
   if (profileAvatarBtn) profileAvatarBtn.disabled = true;
-  notify("info", "Saving...", "Updating your profile photo.", 2500);
+  notify("info", "Uploading...", "Uploading your profile photo.", 3000);
   try {
     const prevPrefs = loadProfilePrefs(session.userId);
     const prevDriveFileId = getAvatarDriveFileIdCandidate(
@@ -9858,60 +9869,30 @@ async function saveCroppedAvatar() {
       session.avatarDriveFileId || prevPrefs.avatarDriveFileId || ""
     );
     const cropped = buildCroppedAvatarPayload();
-    let avatarUrl = "";
-    let nextDriveFileId = "";
-
-    const hasActiveDriveToken = Boolean(
-      window.SheetKeepDrive &&
-        typeof window.SheetKeepDrive.uploadFileToDrive === "function" &&
-        typeof window.SheetKeepDrive.getAccessToken === "function" &&
-        window.SheetKeepDrive.getAccessToken()
-    );
-
-    if (hasActiveDriveToken) {
-      try {
-        const blob = dataUrlToBlob(cropped.dataUrl, cropped.mimeType || "image/jpeg");
-        const driveUploaded = await window.SheetKeepDrive.uploadFileToDrive(blob, {
-          name: cropped.name || "profile-photo.jpg",
-          mimeType: "image/jpeg",
-          makePublic: true
-        });
-        const uploadedId = String((driveUploaded && driveUploaded.driveFileId) || "").trim();
-        if (uploadedId) {
-          const driveUrl =
-            window.SheetKeepUtils && typeof window.SheetKeepUtils.buildPermanentMediaUrl === "function"
-              ? window.SheetKeepUtils.buildPermanentMediaUrl(uploadedId, "image")
-              : `https://lh3.googleusercontent.com/d/${encodeURIComponent(uploadedId)}`;
-          const saveDriveRes = await apiPost({
-            action: "set_avatar",
-            userId: session.userId,
-            sessionToken: session.sessionToken,
-            avatarUrl: driveUrl,
-            avatarDriveFileId: uploadedId
-          });
-          if (saveDriveRes && saveDriveRes.success) {
-            avatarUrl = driveUrl;
-            nextDriveFileId = uploadedId;
-          }
-        }
-      } catch (driveErr) {
-        console.warn("[AvatarUpload] Cloud upload failed, using direct sync fallback:", driveErr);
-      }
+    const blob = dataUrlToBlob(cropped.dataUrl, cropped.mimeType || "image/jpeg");
+    const driveUploaded = await window.SheetKeepDrive.uploadFileToDrive(blob, {
+      name: cropped.name || ("profile-photo-" + Date.now() + ".jpg"),
+      mimeType: "image/jpeg",
+      makePublic: true
+    });
+    const nextDriveFileId = String((driveUploaded && driveUploaded.driveFileId) || "").trim();
+    if (!nextDriveFileId) {
+      throw new Error("Could not save profile photo to cloud storage.");
     }
+    const avatarUrl =
+      window.SheetKeepUtils && typeof window.SheetKeepUtils.buildPermanentMediaUrl === "function"
+        ? window.SheetKeepUtils.buildPermanentMediaUrl(nextDriveFileId, "image")
+        : `https://lh3.googleusercontent.com/d/${encodeURIComponent(nextDriveFileId)}`;
 
-    if (!avatarUrl) {
-      const compactDataUrl = await buildCompactAvatarDataUrl(cropped.dataUrl, 256, 120000);
-      const saveRes = await apiPost({
-        action: "set_avatar",
-        userId: session.userId,
-        sessionToken: session.sessionToken,
-        avatarData: compactDataUrl
-      });
-      if (!saveRes || !saveRes.success) {
-        throw new Error((saveRes && saveRes.message) || "Could not update profile photo.");
-      }
-      avatarUrl = (saveRes.data && saveRes.data.avatarUrl) || compactDataUrl;
-      nextDriveFileId = "";
+    const saveRes = await apiPost({
+      action: "set_avatar",
+      userId: session.userId,
+      sessionToken: session.sessionToken,
+      avatarUrl,
+      avatarDriveFileId: nextDriveFileId
+    });
+    if (!saveRes || !saveRes.success) {
+      throw new Error((saveRes && saveRes.message) || "Could not update profile photo.");
     }
 
     avatarMutationEpoch += 1;
@@ -9920,31 +9901,45 @@ async function saveCroppedAvatar() {
     session.avatarRemoved = false;
     persistLocalSession(Object.assign({}, session, { theme: currentTheme }));
     persistSessionCookie(Object.assign({}, session, { theme: currentTheme }));
-    const nextPrefs = Object.assign({}, prevPrefs, { avatarUrl });
-    if (nextDriveFileId) nextPrefs.avatarDriveFileId = nextDriveFileId;
-    else delete nextPrefs.avatarDriveFileId;
+    const nextPrefs = Object.assign({}, prevPrefs, { avatarUrl, avatarDriveFileId: nextDriveFileId });
     delete nextPrefs.avatarRemoved;
     delete nextPrefs.avatarDataUrl;
     saveProfilePrefs(session.userId, nextPrefs);
     syncProfileIdentityUI();
     closeAvatarCropModal(true);
+
     if (
       prevDriveFileId &&
       prevDriveFileId !== nextDriveFileId &&
-      window.SheetKeepDrive &&
-      typeof window.SheetKeepDrive.deleteDriveFile === "function" &&
-      typeof window.SheetKeepDrive.getAccessToken === "function" &&
-      window.SheetKeepDrive.getAccessToken()
+      typeof window.SheetKeepDrive.deleteDriveFile === "function"
     ) {
       window.SheetKeepDrive.deleteDriveFile(prevDriveFileId).catch((driveErr) => {
         console.warn("[AvatarUpload] Old cloud avatar cleanup skipped:", driveErr);
       });
     }
-    notify("success", "Saved successfully!", "Your profile photo has been updated.");
+    notify("success", "Saved successfully!", "Your profile photo has been uploaded and updated.");
   } catch (err) {
-    console.error("[AvatarUpload] Failed to upload avatar:", err);
+    const errCode = err && err.code ? String(err.code) : "";
     setAvatarCropBusy(false);
-    notify("error", "Upload Failed", (err && err.message) || "Something went wrong. Please try again.");
+    if (errCode === "auth/unauthorized-domain") {
+      const host = (typeof window !== "undefined" && window.location && window.location.hostname) || "this domain";
+      console.warn(`[AvatarUpload] Cloud upload unavailable on unauthorized domain: ${host}`);
+      notify(
+        "warning",
+        "Domain Not Authorized",
+        `Cloud sign-in is blocked on ${host}. Please upload from the live site or add this domain in Firebase Authorized Domains.`
+      );
+    } else if (
+      errCode === "auth/popup-closed-by-user" ||
+      errCode === "auth/cancelled-popup-request" ||
+      errCode === "auth/popup-blocked"
+    ) {
+      console.warn("[AvatarUpload] Sign-in cancelled or blocked:", errCode);
+      notify("info", "Upload Cancelled", (err && err.message) || "Sign-in was not completed.");
+    } else {
+      console.error("[AvatarUpload] Failed to upload avatar:", err);
+      notify("error", "Upload Failed", (err && err.message) || "Something went wrong. Please try again.");
+    }
   } finally {
     if (profileAvatarBtn) profileAvatarBtn.disabled = false;
   }

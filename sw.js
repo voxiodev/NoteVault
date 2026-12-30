@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v165";
+const CACHE_VERSION = "v166";
 const SHELL_CACHE = `sheetkeep-shell-${CACHE_VERSION}`;
 const STATIC_CACHE = `sheetkeep-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `sheetkeep-runtime-${CACHE_VERSION}`;
@@ -16,9 +16,9 @@ const RELATIVE_SHELL_ASSETS = [
   "./js/note-backgrounds.js?v=160",
   "./js/firebase-config.js?v=160",
   "./js/firebase-backend-core.js?v=165",
-  "./js/firebase-store.js?v=165",
-  "./js/drive-upload.js?v=165",
-  "./js/script.js?v=165",
+  "./js/firebase-store.js?v=166",
+  "./js/drive-upload.js?v=166",
+  "./js/script.js?v=166",
   "./apple-touch-icon.png",
   "./icons/notevault-icon.svg",
   "./icons/icon-192.png",
