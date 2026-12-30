@@ -1588,22 +1588,46 @@ const DEFAULT_STORAGE_QUOTA_BYTES = 5 * 1024 * 1024; // 5 MB local workspace bud
     const username = hasSrvUsername ? (srvUsername || sessUsername) : sessUsername;
 
     const hasSrvAvatar = Boolean(srv && typeof srv.avatarUrl === "string");
+    const hasSrvRemoved = Boolean(srv && srv.avatarRemoved === true);
     const hasSessAvatar = typeof sess.avatarUrl === "string";
+    const hasSessRemoved = sess.avatarRemoved === true;
+    const hasPrefRemoved = prefs.avatarRemoved === true;
     let avatarUrl = "";
-    if (hasSrvAvatar) {
+    if (hasSrvRemoved) {
+      avatarUrl = "";
+    } else if (hasSrvAvatar) {
       avatarUrl = String(srv.avatarUrl).trim();
+    } else if (hasSessRemoved) {
+      avatarUrl = "";
     } else if (hasSessAvatar) {
       avatarUrl = String(sess.avatarUrl).trim();
+    } else if (hasPrefRemoved) {
+      avatarUrl = "";
     } else {
       avatarUrl = String(prefs.avatarUrl || prefs.avatarDataUrl || "").trim();
     }
 
+    const avatarRemoved = hasSrvRemoved
+      ? true
+      : hasSrvAvatar && avatarUrl
+        ? false
+        : hasSessRemoved
+          ? true
+          : hasSessAvatar && avatarUrl
+            ? false
+            : hasPrefRemoved && !avatarUrl;
+
     const nextPrefs = Object.assign({}, prefs, { fullName: fullName });
-    if (hasSrvAvatar || hasSessAvatar) {
+    if (hasSrvAvatar || hasSrvRemoved || hasSessAvatar || hasSessRemoved) {
       if (avatarUrl) {
         nextPrefs.avatarUrl = avatarUrl;
+        delete nextPrefs.avatarRemoved;
       } else {
         delete nextPrefs.avatarUrl;
+        delete nextPrefs.avatarDriveFileId;
+        if (avatarRemoved) {
+          nextPrefs.avatarRemoved = true;
+        }
       }
       delete nextPrefs.avatarDataUrl;
     }
@@ -1612,19 +1636,24 @@ const DEFAULT_STORAGE_QUOTA_BYTES = 5 * 1024 * 1024; // 5 MB local workspace bud
       fullName !== String(sess.fullName || "") ||
       email !== String(sess.email || "") ||
       username !== String(sess.username || "") ||
-      avatarUrl !== String(sess.avatarUrl || "");
+      avatarUrl !== String(sess.avatarUrl || "") ||
+      Boolean(avatarRemoved) !== Boolean(sess.avatarRemoved);
 
     const prefsChanged =
       nextPrefs.fullName !== prefs.fullName ||
       (nextPrefs.avatarUrl || "") !== (prefs.avatarUrl || "") ||
+      Boolean(nextPrefs.avatarRemoved) !== Boolean(prefs.avatarRemoved) ||
       Object.prototype.hasOwnProperty.call(nextPrefs, "avatarDataUrl") !==
-        Object.prototype.hasOwnProperty.call(prefs, "avatarDataUrl");
+        Object.prototype.hasOwnProperty.call(prefs, "avatarDataUrl") ||
+      Object.prototype.hasOwnProperty.call(nextPrefs, "avatarDriveFileId") !==
+        Object.prototype.hasOwnProperty.call(prefs, "avatarDriveFileId");
 
     return {
       fullName: fullName,
       email: email,
       username: username,
       avatarUrl: avatarUrl,
+      avatarRemoved: Boolean(avatarRemoved),
       changed: changed,
       prefsChanged: prefsChanged,
       nextPrefs: nextPrefs

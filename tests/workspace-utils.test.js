@@ -1188,6 +1188,38 @@ test("resolveAuthoritativeProfileFields prevents stale localStorage prefs from o
   );
   assert.equal(steadyRes.changed, false);
   assert.equal(steadyRes.prefsChanged, false);
+
+  // 4. Explicit avatarRemoved clears stale session and prefs avatar/drive file ID permanently
+  const removedRes = resolveAuthoritativeProfileFields(
+    {
+      userId: "U1",
+      fullName: "Alice Cloud Synced",
+      email: "alice@example.com",
+      username: "alice_new",
+      avatarUrl: "https://lh3.googleusercontent.com/d/oldDriveAvatar"
+    },
+    {
+      fullName: "Alice Cloud Synced",
+      email: "alice@example.com",
+      username: "alice_new",
+      avatarUrl: "",
+      avatarRemoved: true
+    },
+    {
+      fullName: "Alice Cloud Synced",
+      avatarUrl: "https://lh3.googleusercontent.com/d/oldDriveAvatar",
+      avatarDataUrl: "data:image/jpeg;base64,AAAA",
+      avatarDriveFileId: "oldDriveAvatar"
+    }
+  );
+  assert.equal(removedRes.avatarUrl, "");
+  assert.equal(removedRes.avatarRemoved, true);
+  assert.equal(removedRes.changed, true);
+  assert.equal(removedRes.prefsChanged, true);
+  assert.equal("avatarUrl" in removedRes.nextPrefs, false);
+  assert.equal("avatarDataUrl" in removedRes.nextPrefs, false);
+  assert.equal("avatarDriveFileId" in removedRes.nextPrefs, false);
+  assert.equal(removedRes.nextPrefs.avatarRemoved, true);
 });
 
 test("computeNextLightboxZoom steps, toggles, resets, and clamps scale cleanly", () => {

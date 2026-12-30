@@ -989,3 +989,128 @@ test("Single-device lastDeviceId saves on login, overwrites on new device login,
   assert.equal(noteRes.data.Subscription_ID, "device-sub-phone-2");
 });
 
+test("remove_avatar permanently clears legacy avatarURL fields, returns Drive file ID, and blocks sync/Google login from restoring photo", async () => {
+  const { backend, store } = await createTestHarness();
+
+  store.collections.set("users", new Map());
+  store.collections.get("users").set("USR_AVATAR_LEG", {
+    userId: "USR_AVATAR_LEG",
+    fullName: "Avatar Legacy",
+    email: "avatar.legacy@gmail.com",
+    username: "avatar_legacy",
+    passwordHash: "google_oauth_only$abc123",
+    avatarURL: "https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz",
+    avatar_url: "https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz",
+    photoURL: "https://lh3.googleusercontent.com/a/legacy-google-avatar",
+    sessionToken: "sess_tok_avatar_1"
+  });
+
+  const removeRes = await backend.handleApiPost({
+    action: "remove_avatar",
+    userId: "USR_AVATAR_LEG",
+    sessionToken: "sess_tok_avatar_1"
+  });
+  assert.equal(removeRes.success, true);
+  assert.equal(removeRes.data.avatarUrl, "");
+  assert.equal(removeRes.data.avatarRemoved, true);
+  assert.equal(removeRes.data.removedDriveFileId, "1AbCdEfGhIjKlMnOpQrStUvWxYz");
+
+  const stored = store.collections.get("users").get("USR_AVATAR_LEG");
+  assert.equal(stored.avatarUrl, "");
+  assert.equal(stored.avatarURL, "");
+  assert.equal(stored.avatar_url, "");
+  assert.equal(stored.photoURL, "");
+  assert.equal(stored.photoUrl, "");
+  assert.equal(stored.avatarDriveFileId, "");
+  assert.equal(stored.avatarFileId, "");
+  assert.equal(stored.avatarRemoved, true);
+
+  // Background fetch, check_session, update_profile, and google_login must NEVER bring back the deleted photo
+  const fetchRes = await backend.handleApiGet({
+    action: "fetch",
+    userId: "USR_AVATAR_LEG",
+    sessionToken: "sess_tok_avatar_1"
+  });
+  assert.equal(fetchRes.success, true);
+  assert.equal(fetchRes.avatarUrl, "");
+  assert.equal(fetchRes.avatarRemoved, true);
+
+  const checkRes = await backend.handleApiGet({
+    action: "check_session",
+    userId: "USR_AVATAR_LEG",
+    sessionToken: "sess_tok_avatar_1"
+  });
+  assert.equal(checkRes.success, true);
+  assert.equal(checkRes.data.avatarUrl, "");
+  assert.equal(checkRes.data.avatarRemoved, true);
+
+  const profileRes = await backend.handleApiPost({
+    action: "update_profile",
+    userId: "USR_AVATAR_LEG",
+    sessionToken: "sess_tok_avatar_1",
+    fullName: "Avatar Legacy Updated"
+  });
+  assert.equal(profileRes.success, true);
+  assert.equal(profileRes.data.avatarUrl, "");
+  assert.equal(profileRes.data.avatarRemoved, true);
+
+  const reloginGoogle = await backend.handleApiPost({
+    action: "google_login",
+    email: "avatar.legacy@gmail.com",
+    fullName: "Avatar Legacy Updated",
+    avatarUrl: "https://lh3.googleusercontent.com/a/restored-google-photo",
+    googleUid: "goog_uid_av_1"
+  });
+  assert.equal(reloginGoogle.success, true);
+  assert.equal(reloginGoogle.data.avatarUrl, "");
+  assert.equal(reloginGoogle.data.avatarRemoved, true);
+
+  // Google account-only photo (not /d/) must NOT be treated as a Drive file ID
+  const googleOnlyRes = await backend.handleApiPost({
+    action: "google_login",
+    email: "accountphoto@gmail.com",
+    fullName: "Account Photo User",
+    avatarUrl: "https://lh3.googleusercontent.com/a/ACg8ocK1234567890",
+    googleUid: "goog_uid_av_2"
+  });
+  const delGoogleOnly = await backend.handleApiPost({
+    action: "remove_avatar",
+    userId: googleOnlyRes.data.userId,
+    sessionToken: googleOnlyRes.data.sessionToken
+  });
+  assert.equal(delGoogleOnly.success, true);
+  assert.equal(delGoogleOnly.data.removedDriveFileId, "");
+  assert.equal(delGoogleOnly.data.avatarRemoved, true);
+
+  // set_avatar restores a new Drive-uploaded avatar cleanly and clears avatarRemoved
+  const badAvatarRes = await backend.handleApiPost({
+    action: "set_avatar",
+    userId: "USR_AVATAR_LEG",
+    sessionToken: reloginGoogle.data.sessionToken,
+    avatarUrl: "javascript:alert(1)"
+  });
+  assert.equal(badAvatarRes.success, false);
+  assert.equal(badAvatarRes.code, "INVALID_AVATAR_URL");
+
+  const setAvatarRes = await backend.handleApiPost({
+    action: "set_avatar",
+    userId: "USR_AVATAR_LEG",
+    sessionToken: reloginGoogle.data.sessionToken,
+    avatarUrl: "https://lh3.googleusercontent.com/d/9NewDriveAvatarFileId123",
+    avatarDriveFileId: "9NewDriveAvatarFileId123"
+  });
+  assert.equal(setAvatarRes.success, true);
+  assert.equal(setAvatarRes.data.avatarUrl, "https://lh3.googleusercontent.com/d/9NewDriveAvatarFileId123");
+  assert.equal(setAvatarRes.data.avatarDriveFileId, "9NewDriveAvatarFileId123");
+  assert.equal(setAvatarRes.data.avatarRemoved, false);
+
+  const afterUploadFetch = await backend.handleApiGet({
+    action: "fetch",
+    userId: "USR_AVATAR_LEG",
+    sessionToken: reloginGoogle.data.sessionToken
+  });
+  assert.equal(afterUploadFetch.avatarUrl, "https://lh3.googleusercontent.com/d/9NewDriveAvatarFileId123");
+  assert.equal(afterUploadFetch.avatarDriveFileId, "9NewDriveAvatarFileId123");
+  assert.equal(afterUploadFetch.avatarRemoved, false);
+});
+

@@ -145,6 +145,27 @@ async function connectGoogleDrive() {
     cachedAccessToken = credential.accessToken;
     emitState();
     return getState();
+  } catch (err) {
+    const code = (err && err.code) ? String(err.code) : "";
+    if (code === "auth/unauthorized-domain") {
+      const host = (typeof window !== "undefined" && window.location && window.location.hostname) || "this domain";
+      const friendly = new Error(
+        `Cloud sign-in is not authorized for ${host}. Add this domain in Firebase Console -> Authentication -> Settings -> Authorized domains.`
+      );
+      friendly.code = code;
+      throw friendly;
+    }
+    if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
+      const friendly = new Error("Sign-in window was closed before completing.");
+      friendly.code = code;
+      throw friendly;
+    }
+    if (code === "auth/popup-blocked") {
+      const friendly = new Error("Sign-in popup was blocked by your browser. Please allow popups and try again.");
+      friendly.code = code;
+      throw friendly;
+    }
+    throw err;
   } finally {
     isSigningIn = false;
   }
@@ -167,11 +188,11 @@ function getAccessToken() {
   return cachedAccessToken;
 }
 
-async function ensureConnectedToken() {
+async function ensureConnectedToken(purposeMessage) {
   if (cachedAccessToken) return cachedAccessToken;
   const state = await connectGoogleDrive();
   if (!state.connected || !cachedAccessToken) {
-    throw new Error("Please sign in to upload images.");
+    throw new Error(purposeMessage || "Please sign in to manage images.");
   }
   return cachedAccessToken;
 }
@@ -317,7 +338,7 @@ async function deleteDriveFile(driveFileId) {
     console.error("Missing file ID for deletion.");
     throw new Error("Something went wrong. Please try again.");
   }
-  const token = await ensureConnectedToken();
+  const token = await ensureConnectedToken("Please sign in to delete this image.");
   const res = await fetch(
     "https://www.googleapis.com/drive/v3/files/" +
       encodeURIComponent(driveFileId) +

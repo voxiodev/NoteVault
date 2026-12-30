@@ -596,13 +596,35 @@ function removeAttachmentToken(existingSerialized, fileIdToRemove) {
   };
 }
 
+function extractAvatarDriveFileId(input) {
+  const raw = String(input || "").trim();
+  if (!raw) return "";
+  if (!/^https:\/\/(drive\.google\.com|docs\.google\.com|lh3\.googleusercontent\.com)\//i.test(raw)) {
+    return "";
+  }
+  const lh3 = raw.match(/lh3\.googleusercontent\.com\/d\/([A-Za-z0-9_-]{10,120})/i);
+  if (lh3 && lh3[1]) return lh3[1];
+  const drive = raw.match(/\/(?:file\/)?d\/([A-Za-z0-9_-]{10,120})/i);
+  if (drive && drive[1]) return drive[1];
+  const queryId = raw.match(/[?&]id=([A-Za-z0-9_-]{10,120})/i);
+  if (queryId && queryId[1]) return queryId[1];
+  return "";
+}
+
 export function normalizeUserData(docId, data) {
   const u = data && typeof data === "object" ? data : {};
   const userId = cleanLegacyString(u.userId || u.userID || docId);
   const fullName = clampString(cleanLegacyString(u.fullName || u.name) || "User", 120);
   const email = sanitizeEmail(u.email);
   const username = sanitizeUsername(u.username);
-  const avatarUrl = sanitizeSafeHttpsUrl(cleanLegacyString(u.avatarUrl || u.avatarURL));
+  const avatarRemoved = parseBool(u.avatarRemoved);
+  const rawAvatarCandidate = cleanLegacyString(
+    u.avatarUrl || u.avatarURL || u.avatar_url || u.photoURL || u.photoUrl
+  );
+  const avatarUrl = avatarRemoved ? "" : sanitizeSafeHttpsUrl(rawAvatarCandidate);
+  const avatarDriveFileId = avatarRemoved
+    ? ""
+    : cleanLegacyString(u.avatarDriveFileId || u.avatarFileId || extractAvatarDriveFileId(avatarUrl));
   const lastDeviceId = cleanLegacyString(u.lastDeviceId || u.latestDeviceId || u.latestDeviceID);
   const theme = String(u.theme || "").trim().toLowerCase() === "light" ? "light" : "dark";
   return {
@@ -612,6 +634,8 @@ export function normalizeUserData(docId, data) {
     email,
     username,
     avatarUrl,
+    avatarDriveFileId,
+    avatarRemoved,
     lastDeviceId,
     latestDeviceId: lastDeviceId,
     theme,
@@ -1007,6 +1031,8 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
           username: resolvedUsername,
           passwordHash: resolvedPasswordHash,
           avatarUrl: normExisting.avatarUrl,
+          avatarRemoved: Boolean(normExisting.avatarRemoved),
+          avatarDriveFileId: normExisting.avatarDriveFileId || "",
           theme: normExisting.theme,
           lastDeviceId: resolvedLastDeviceId,
           latestDeviceId: resolvedLastDeviceId,
@@ -1033,6 +1059,8 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
             sessionToken,
             theme: normExisting.theme,
             avatarUrl: normExisting.avatarUrl,
+            avatarRemoved: Boolean(normExisting.avatarRemoved),
+            avatarDriveFileId: normExisting.avatarDriveFileId || "",
             lastDeviceId: resolvedLastDeviceId,
             latestDeviceId: resolvedLastDeviceId,
             emailVerified,
@@ -1134,6 +1162,8 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
           username: resolvedUsername,
           passwordHash: resolvedPasswordHash,
           avatarUrl: normExisting.avatarUrl,
+          avatarRemoved: Boolean(normExisting.avatarRemoved),
+          avatarDriveFileId: normExisting.avatarDriveFileId || "",
           theme: normExisting.theme,
           lastDeviceId: resolvedLastDeviceId,
           latestDeviceId: resolvedLastDeviceId,
@@ -1160,6 +1190,8 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
             sessionToken,
             theme: normExisting.theme,
             avatarUrl: normExisting.avatarUrl,
+            avatarRemoved: Boolean(normExisting.avatarRemoved),
+            avatarDriveFileId: normExisting.avatarDriveFileId || "",
             lastDeviceId: resolvedLastDeviceId,
             latestDeviceId: resolvedLastDeviceId,
             emailVerified,
@@ -1296,6 +1328,8 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
         lastDeviceId: nextLastDeviceId,
         latestDeviceId: nextLastDeviceId,
         avatarUrl: normUser.avatarUrl,
+        avatarRemoved: Boolean(normUser.avatarRemoved),
+        avatarDriveFileId: normUser.avatarDriveFileId || "",
         updatedAt: formatIST(new Date(now))
       };
       if (!u.userId) patch.userId = userDoc.id;
@@ -1319,6 +1353,8 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
           sessionToken,
           theme: normUser.theme,
           avatarUrl: normUser.avatarUrl,
+          avatarRemoved: Boolean(normUser.avatarRemoved),
+          avatarDriveFileId: normUser.avatarDriveFileId || "",
           lastDeviceId: nextLastDeviceId,
           latestDeviceId: nextLastDeviceId,
           purgedCount
@@ -1368,7 +1404,12 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
         const resolvedUsername =
           sanitizeUsername(normExisting.username) ||
           (await generateUniqueUsername("", resolvedFullName, email, existingDoc.id));
-        const resolvedAvatarUrl = normExisting.avatarUrl || googleAvatarUrl;
+        const resolvedAvatarUrl = normExisting.avatarRemoved
+          ? ""
+          : (normExisting.avatarUrl || googleAvatarUrl);
+        const resolvedAvatarDriveFileId = normExisting.avatarRemoved
+          ? ""
+          : (normExisting.avatarDriveFileId || extractAvatarDriveFileId(resolvedAvatarUrl));
         const resolvedLastDeviceId = subId || normExisting.lastDeviceId;
         const existingPasswordHash = String(rawExisting.passwordHash || "").trim();
         const resolvedPasswordHash = existingPasswordHash || `google_oauth_only$${randomHex(16)}`;
@@ -1380,6 +1421,8 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
           username: resolvedUsername,
           passwordHash: resolvedPasswordHash,
           avatarUrl: resolvedAvatarUrl,
+          avatarRemoved: Boolean(normExisting.avatarRemoved),
+          avatarDriveFileId: resolvedAvatarDriveFileId,
           theme: normExisting.theme,
           lastDeviceId: resolvedLastDeviceId,
           latestDeviceId: resolvedLastDeviceId,
@@ -1410,6 +1453,8 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
             sessionToken,
             theme: normExisting.theme,
             avatarUrl: resolvedAvatarUrl,
+            avatarRemoved: Boolean(normExisting.avatarRemoved),
+            avatarDriveFileId: resolvedAvatarDriveFileId,
             lastDeviceId: resolvedLastDeviceId,
             latestDeviceId: resolvedLastDeviceId,
             googleLinked: true,
@@ -1478,6 +1523,8 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
           email: String(u.email || ""),
           username: String(u.username || ""),
           avatarUrl: sanitizeSafeHttpsUrl(u.avatarUrl),
+          avatarRemoved: Boolean(u.avatarRemoved),
+          avatarDriveFileId: u.avatarDriveFileId || "",
           theme: u.theme === "light" ? "light" : "dark",
           lastDeviceId: resolvedDeviceId,
           latestDeviceId: resolvedDeviceId
@@ -1556,6 +1603,8 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
           email: String(u.email || ""),
           username: resolvedUsername,
           avatarUrl: sanitizeSafeHttpsUrl(u.avatarUrl),
+          avatarRemoved: Boolean(u.avatarRemoved),
+          avatarDriveFileId: u.avatarDriveFileId || "",
           theme: u.theme === "light" ? "light" : "dark"
         }
       };
@@ -1599,6 +1648,8 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
           email: newEmail,
           username: String(userDoc.data.username || ""),
           avatarUrl: sanitizeSafeHttpsUrl(userDoc.data.avatarUrl),
+          avatarRemoved: Boolean(userDoc.data.avatarRemoved),
+          avatarDriveFileId: userDoc.data.avatarDriveFileId || "",
           theme: userDoc.data.theme === "light" ? "light" : "dark",
           emailVerified
         }
@@ -1725,14 +1776,80 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
       };
     }
 
+    if (action === "set_avatar") {
+      const check = await requireValidSession(params.userId, params.sessionToken);
+      if (!check.ok) return check.response;
+
+      const avatarUrl = sanitizeSafeHttpsUrl(params.avatarUrl);
+      if (!avatarUrl || avatarUrl.length > 512) {
+        return {
+          success: false,
+          code: "INVALID_AVATAR_URL",
+          message: "Please provide a valid profile photo URL."
+        };
+      }
+      const avatarDriveFileId = cleanLegacyString(
+        params.avatarDriveFileId || params.fileId || extractAvatarDriveFileId(avatarUrl)
+      );
+
+      await firestoreOps.updateDocById("users", check.userDoc.id, {
+        avatarUrl,
+        avatarURL: avatarUrl,
+        avatar_url: avatarUrl,
+        avatarDriveFileId,
+        avatarFileId: avatarDriveFileId,
+        avatarRemoved: false,
+        updatedAt: formatIST(new Date(nowFn()))
+      });
+
+      return {
+        success: true,
+        message: "Profile photo updated.",
+        data: {
+          avatarUrl,
+          avatarDriveFileId,
+          avatarRemoved: false
+        }
+      };
+    }
+
     if (action === "remove_avatar") {
       const check = await requireValidSession(params.userId, params.sessionToken);
       if (!check.ok) return check.response;
+
+      const rawUserDoc = await firestoreOps.getDocById("users", check.userDoc.id);
+      const rawData = rawUserDoc && rawUserDoc.data ? rawUserDoc.data : {};
+      const removedDriveFileId =
+        cleanLegacyString(rawData.avatarDriveFileId || rawData.avatarFileId) ||
+        extractAvatarDriveFileId(rawData.avatarUrl) ||
+        extractAvatarDriveFileId(rawData.avatarURL) ||
+        extractAvatarDriveFileId(rawData.avatar_url) ||
+        extractAvatarDriveFileId(rawData.photoURL) ||
+        extractAvatarDriveFileId(rawData.photoUrl) ||
+        cleanLegacyString(params.avatarDriveFileId) ||
+        extractAvatarDriveFileId(params.fileId);
+
       await firestoreOps.updateDocById("users", check.userDoc.id, {
         avatarUrl: "",
+        avatarURL: "",
+        avatar_url: "",
+        photoURL: "",
+        photoUrl: "",
+        avatarDriveFileId: "",
+        avatarFileId: "",
+        avatarRemoved: true,
         updatedAt: formatIST(new Date(nowFn()))
       });
-      return { success: true, message: "Profile photo removed." };
+      return {
+        success: true,
+        message: "Profile photo removed.",
+        data: {
+          avatarUrl: "",
+          avatarRemoved: true,
+          avatarDriveFileId: "",
+          removedDriveFileId
+        }
+      };
     }
 
     if (action === "upload_media") {
@@ -1796,6 +1913,8 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
         email: u.email,
         username: u.username,
         avatarUrl: u.avatarUrl,
+        avatarRemoved: Boolean(u.avatarRemoved),
+        avatarDriveFileId: u.avatarDriveFileId || "",
         theme: u.theme,
         lastDeviceId: u.lastDeviceId || u.latestDeviceId || "",
         latestDeviceId: u.lastDeviceId || u.latestDeviceId || ""
