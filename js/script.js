@@ -1,9 +1,8 @@
 // =========================================================================
-// CONFIGURATION: Live Google Apps Script Web App URL
+// NoteVault Client — Firebase Authentication + Cloud Firestore
 // =========================================================================
-const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzLYgPe-NrhQzLQZQcSdoisHYhmVKQIiO6yLhX2UUJx-G-nEqxYLCxw1Afvu3ETbFL1/exec";
 
-// Dark & Light bento color themes mapped 1:1 to Google Sheets backend ALLOWED_COLORS
+// Dark & Light bento color themes mapped 1:1 to backend ALLOWED_COLORS
 const NOTE_COLORS = [
   {
     key: "white",
@@ -449,7 +448,6 @@ let shareModalData = null;
 let shareCopyResetTimer = null;
 let publicShareToken = "";
 let publicShareData = null;
-let gasPostMode = "text"; // Switches to "form" automatically if deployed Code.gs only reads e.parameter
 let isHandlingRemoteLogout = false;
 let sessionCheckTimer = null;
 let lastSessionCheckAt = 0;
@@ -463,13 +461,10 @@ let backgroundSyncInFlight = false;
 let lastBackgroundSyncAt = 0;
 const PUBLIC_AUTH_ACTIONS = new Set([
   "login",
+  "firebase_login",
+  "firebase_register",
   "google_login",
   "signup",
-  "send_signup_otp",
-  "verify_signup_otp",
-  "send_otp",
-  "verify_otp",
-  "reset_password_otp",
   "logout",
   "get_public_share",
   "edit_public_share",
@@ -530,49 +525,6 @@ async function fetchJsonWithTimeout(url, options, timeoutMs) {
   }
 }
 
-function getGasGetFetchOptions() {
-  if (window.SheetKeepUtils && typeof window.SheetKeepUtils.buildGasGetOptions === "function") {
-    return window.SheetKeepUtils.buildGasGetOptions();
-  }
-  return {
-    method: "GET",
-    mode: "cors",
-    credentials: "omit",
-    redirect: "follow",
-    cache: "no-store"
-  };
-}
-
-function getGasPostFetchOptions(params) {
-  if (window.SheetKeepUtils && typeof window.SheetKeepUtils.buildGasPostOptions === "function") {
-    return window.SheetKeepUtils.buildGasPostOptions(params);
-  }
-  return {
-    method: "POST",
-    mode: "cors",
-    credentials: "omit",
-    redirect: "follow",
-    cache: "no-store",
-    headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify(params || {})
-  };
-}
-
-function getGasFormPostFetchOptions(params) {
-  if (window.SheetKeepUtils && typeof window.SheetKeepUtils.buildGasFormPostOptions === "function") {
-    return window.SheetKeepUtils.buildGasFormPostOptions(params);
-  }
-  return {
-    method: "POST",
-    mode: "cors",
-    credentials: "omit",
-    redirect: "follow",
-    cache: "no-store",
-    headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
-    body: new URLSearchParams(params || {}).toString()
-  };
-}
-
 function isUnauthorizedSessionResponse(res) {
   if (window.SheetKeepAuth && typeof window.SheetKeepAuth.isUnauthorizedSessionResponse === "function") {
     return window.SheetKeepAuth.isUnauthorizedSessionResponse(res);
@@ -586,7 +538,7 @@ function isUnauthorizedSessionResponse(res) {
 function shouldHandleAuthFailureForRequest(params, data) {
   if (!session || isHandlingRemoteLogout || !params) return false;
   const action = String(params.action || "").trim().toLowerCase();
-  if (PUBLIC_AUTH_ACTIONS.has(action) || action === "delete_account" || action === "send_delete_account_otp") return false;
+  if (PUBLIC_AUTH_ACTIONS.has(action) || action === "delete_account" || action === "delete_account_verified") return false;
   const reqUserId = String(params.userId || "").trim();
   const reqToken = String(params.sessionToken || "").trim();
   if (!reqUserId || !reqToken) return false;
@@ -675,6 +627,22 @@ async function verifyActiveSessionNow(force) {
           preserveInputs: activeProfileSubpage === "profile-details-modal"
         });
       }
+      if (
+        window.NoteVaultBackend &&
+        typeof window.NoteVaultBackend.syncVerifiedEmailIfChanged === "function"
+      ) {
+        window.NoteVaultBackend.syncVerifiedEmailIfChanged(session)
+          .then((syncRes) => {
+            if (syncRes && syncRes.success && !syncRes.unchanged && syncRes.data && session) {
+              applyServerIdentityToSession(syncRes.data, {
+                persistCookie: true,
+                syncUI: true,
+                preserveInputs: activeProfileSubpage === "profile-details-modal"
+              });
+            }
+          })
+          .catch(() => {});
+      }
     }
     if (
       session &&
@@ -738,7 +706,7 @@ async function ensureFirestoreBackend() {
     }
     return window.NoteVaultBackend;
   }
-  const mod = await import("./firebase-store.js?v=155");
+  const mod = await import("./firebase-store.js?v=156");
   const backend = (mod && (mod.NoteVaultBackend || mod.default)) || (typeof window !== "undefined" ? window.NoteVaultBackend : null);
   if (backend && backend.ready) {
     await backend.ready;
@@ -1793,11 +1761,6 @@ function syncSearchInputs(value) {
 // =========================================================================
 // AUTH SCREEN SWITCHING
 // =========================================================================
-const NV_OTP_STORAGE_KEY = "notevault_otp_state";
-let signupPendingEmail = "";
-let signupResendTimer = null;
-let signupResendRemaining = 0;
-
 let isSmartLoggedOut = (function () {
   try {
     return new URLSearchParams(window.location.search).get("logged_out") === "true";
@@ -1813,49 +1776,6 @@ let isLoginViewParam = (function () {
     return false;
   }
 })();
-
-let otpVerifiedEmail = "";
-let otpResetToken = "";
-let otpResendTimer = null;
-let otpResendRemaining = 0;
-
-function saveOtpRecoveryState(state) {
-  try {
-    if (!state || !state.mode || !state.email) return;
-    window.sessionStorage.setItem(NV_OTP_STORAGE_KEY, JSON.stringify({
-      mode: state.mode,
-      name: String(state.name || ""),
-      email: String(state.email || "").trim().toLowerCase(),
-      expiresAt: Number(state.expiresAt) || (Date.now() + 5 * 60 * 1000),
-      resendAt: Number(state.resendAt) || (Date.now() + 30 * 1000)
-    }));
-  } catch (e) {}
-}
-
-function loadOtpRecoveryState() {
-  try {
-    const raw = window.sessionStorage.getItem(NV_OTP_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed || !parsed.mode || !parsed.email || !parsed.expiresAt) {
-      window.sessionStorage.removeItem(NV_OTP_STORAGE_KEY);
-      return null;
-    }
-    if (Date.now() >= Number(parsed.expiresAt)) {
-      window.sessionStorage.removeItem(NV_OTP_STORAGE_KEY);
-      return null;
-    }
-    return parsed;
-  } catch (e) {
-    return null;
-  }
-}
-
-function clearOtpRecoveryState() {
-  try {
-    window.sessionStorage.removeItem(NV_OTP_STORAGE_KEY);
-  } catch (e) {}
-}
 
 function showNoteVaultToast(type, message) {
   const root = document.getElementById("nv-toast-root");
@@ -1921,203 +1841,30 @@ function showNoteVaultToast(type, message) {
   window.setTimeout(dismiss, durationMs);
 }
 
-function stopOtpResendTimer() {
-  if (otpResendTimer) {
-    window.clearInterval(otpResendTimer);
-    otpResendTimer = null;
-  }
-}
-
-function stopSignupResendTimer() {
-  if (signupResendTimer) {
-    window.clearInterval(signupResendTimer);
-    signupResendTimer = null;
-  }
-}
-
-function updateOtpResendUI() {
-  const countdownEl = document.getElementById("forgot-resend-countdown");
-  const resendBtn = document.getElementById("forgot-resend-btn");
-  if (!countdownEl || !resendBtn) return;
-  if (otpResendRemaining > 0) {
-    const secs = String(otpResendRemaining).padStart(2, "0");
-    countdownEl.innerHTML = 'Resend OTP in <strong class="auth-resend-timer">00:' + secs + "</strong>";
-    countdownEl.classList.remove("hidden");
-    resendBtn.classList.add("hidden");
-  } else {
-    countdownEl.classList.add("hidden");
-    resendBtn.classList.remove("hidden");
-  }
-}
-
-function updateSignupResendUI() {
-  const countdownEl = document.getElementById("signup-resend-countdown");
-  const resendBtn = document.getElementById("signup-resend-btn");
-  if (!countdownEl || !resendBtn) return;
-  if (signupResendRemaining > 0) {
-    const secs = String(signupResendRemaining).padStart(2, "0");
-    countdownEl.innerHTML = 'Resend OTP in <strong class="auth-resend-timer">00:' + secs + "</strong>";
-    countdownEl.classList.remove("hidden");
-    resendBtn.classList.add("hidden");
-  } else {
-    countdownEl.classList.add("hidden");
-    resendBtn.classList.remove("hidden");
-  }
-}
-
-function startOtpResendTimer(seconds) {
-  stopOtpResendTimer();
-  otpResendRemaining = Math.max(0, Math.floor(Number(seconds)));
-  updateOtpResendUI();
-  if (otpResendRemaining <= 0) return;
-  otpResendTimer = window.setInterval(() => {
-    otpResendRemaining -= 1;
-    if (otpResendRemaining <= 0) {
-      otpResendRemaining = 0;
-      stopOtpResendTimer();
-    }
-    updateOtpResendUI();
-  }, 1000);
-}
-
-function startSignupResendTimer(seconds) {
-  stopSignupResendTimer();
-  signupResendRemaining = Math.max(0, Math.floor(Number(seconds)));
-  updateSignupResendUI();
-  if (signupResendRemaining <= 0) return;
-  signupResendTimer = window.setInterval(() => {
-    signupResendRemaining -= 1;
-    if (signupResendRemaining <= 0) {
-      signupResendRemaining = 0;
-      stopSignupResendTimer();
-    }
-    updateSignupResendUI();
-  }, 1000);
-}
-
-function getOtpBoxValues() {
-  return Array.from(document.querySelectorAll("#forgot-step2-panel .auth-otp-box"))
-    .map((el) => el.value.replace(/\D/g, ""))
-    .join("");
-}
-
-function getSignupOtpBoxValues() {
-  return Array.from(document.querySelectorAll("#signup-otp-grid .auth-otp-box"))
-    .map((el) => el.value.replace(/\D/g, ""))
-    .join("");
-}
-
-function clearOtpBoxes() {
-  document.querySelectorAll("#forgot-step2-panel .auth-otp-box").forEach((el) => {
-    el.value = "";
-    el.classList.remove("is-filled");
-  });
-}
-
-function clearSignupOtpBoxes() {
-  document.querySelectorAll("#signup-otp-grid .auth-otp-box").forEach((el) => {
-    el.value = "";
-    el.classList.remove("is-filled");
-  });
-}
-
-function enterSignupOtpStep2(name, email, resendSec) {
-  signupPendingEmail = String(email || "").trim().toLowerCase();
+function resetSignupVerifyPanel() {
   const nameEl = document.getElementById("signup-name");
   const emailEl = document.getElementById("signup-email");
   const passEl = document.getElementById("signup-password");
-  const editBtn = document.getElementById("signup-edit-email-btn");
   const submitBtn = document.getElementById("signup-submit-btn");
   const socialBlock = document.getElementById("signup-social-block");
-  const step2Panel = document.getElementById("signup-otp-step2");
-  if (nameEl) {
-    if (name) nameEl.value = name;
-    nameEl.disabled = true;
-  }
-  if (emailEl) {
-    if (email) emailEl.value = email;
-    emailEl.disabled = true;
-  }
-  if (passEl) {
-    if (!passEl.value) passEl.value = "••••••••";
-    passEl.disabled = true;
-  }
-  if (editBtn) editBtn.classList.remove("hidden");
-  if (submitBtn) submitBtn.classList.add("hidden");
-  if (socialBlock) socialBlock.classList.add("hidden");
-  if (step2Panel) step2Panel.classList.remove("hidden");
-  startSignupResendTimer(typeof resendSec === "number" ? resendSec : 30);
-}
-
-function resetSignupOtpStep1(options) {
-  const opts = options && typeof options === "object" ? options : {};
-  stopSignupResendTimer();
-  const nameEl = document.getElementById("signup-name");
-  const emailEl = document.getElementById("signup-email");
-  const passEl = document.getElementById("signup-password");
-  const editBtn = document.getElementById("signup-edit-email-btn");
-  const submitBtn = document.getElementById("signup-submit-btn");
-  const socialBlock = document.getElementById("signup-social-block");
-  const step2Panel = document.getElementById("signup-otp-step2");
+  const verifyPanel = document.getElementById("signup-verify-link-panel");
   if (nameEl) nameEl.disabled = false;
-  if (emailEl) {
-    emailEl.disabled = false;
-    if (opts.focusEmail) emailEl.focus();
-  }
-  if (passEl) {
-    if (passEl.value === "••••••••") passEl.value = "";
-    passEl.disabled = false;
-  }
-  if (editBtn) editBtn.classList.add("hidden");
+  if (emailEl) emailEl.disabled = false;
+  if (passEl) passEl.disabled = false;
   if (submitBtn) submitBtn.classList.remove("hidden");
   if (socialBlock) socialBlock.classList.remove("hidden");
-  if (step2Panel) step2Panel.classList.add("hidden");
-  clearSignupOtpBoxes();
-  if (opts.clearStorage !== false) {
-    signupPendingEmail = "";
-    const active = loadOtpRecoveryState();
-    if (active && active.mode === "signup") clearOtpRecoveryState();
-  }
+  if (verifyPanel) verifyPanel.classList.add("hidden");
 }
 
-function enterForgotOtpStep2(email, resendSec) {
-  otpVerifiedEmail = String(email || "").trim().toLowerCase();
-  const emailInput = document.getElementById("forgot-email");
-  const changeBtn = document.getElementById("forgot-change-email-btn");
-  const step2Panel = document.getElementById("forgot-step2-panel");
-  if (emailInput) {
-    if (email) emailInput.value = email;
-    emailInput.disabled = true;
-  }
-  if (changeBtn) changeBtn.classList.remove("hidden");
-  if (step2Panel) step2Panel.classList.remove("hidden");
-  startOtpResendTimer(typeof resendSec === "number" ? resendSec : 30);
-}
-
-function resetForgotOtpStep1(options) {
-  const opts = options && typeof options === "object" ? options : {};
-  stopOtpResendTimer();
-  const emailInput = document.getElementById("forgot-email");
-  const changeBtn = document.getElementById("forgot-change-email-btn");
-  const step2Panel = document.getElementById("forgot-step2-panel");
-  const sendBtn = document.getElementById("forgot-send-otp-btn");
-  const sendLbl = document.getElementById("forgot-send-label");
-  if (emailInput) {
-    emailInput.disabled = false;
-    if (opts.focusEmail) emailInput.focus();
-  }
-  if (changeBtn) changeBtn.classList.add("hidden");
-  if (step2Panel) step2Panel.classList.add("hidden");
-  if (sendBtn) sendBtn.disabled = false;
-  if (sendLbl) sendLbl.textContent = "Send OTP";
-  clearOtpBoxes();
-  if (opts.clearStorage !== false) {
-    const active = loadOtpRecoveryState();
-    if (active && active.mode === "forgot") clearOtpRecoveryState();
-  }
+function resetForgotResetPanel() {
+  const sentPanel = document.getElementById("forgot-reset-sent-panel");
+  const sentEmail = document.getElementById("forgot-reset-sent-email");
+  if (sentPanel) sentPanel.classList.add("hidden");
+  if (sentEmail) sentEmail.textContent = "";
 }
 
 function switchAuthTab(tab) {
+  const normalized = tab === "signup" || tab === "forgot" ? tab : "login";
   const titleEl = document.getElementById("auth-card-title");
   const subEl = document.getElementById("auth-card-subtitle");
   const storyHeadingEl = document.getElementById("auth-story-heading");
@@ -2132,22 +1879,20 @@ function switchAuthTab(tab) {
   const loginForm = document.getElementById("login-form");
   const signupForm = document.getElementById("signup-form");
   const forgotForm = document.getElementById("forgot-form");
-  const resetNewForm = document.getElementById("reset-new-form");
 
-  if (loginForm) loginForm.classList.toggle("hidden", tab !== "login");
-  if (signupForm) signupForm.classList.toggle("hidden", tab !== "signup");
-  if (forgotForm) forgotForm.classList.toggle("hidden", tab !== "forgot");
-  if (resetNewForm) resetNewForm.classList.toggle("hidden", tab !== "reset_new");
-  if (tablist) tablist.classList.toggle("hidden", tab === "forgot" || tab === "reset_new");
-  if (tabLogin) tabLogin.setAttribute("aria-selected", String(tab === "login"));
-  if (tabSignup) tabSignup.setAttribute("aria-selected", String(tab === "signup"));
+  if (loginForm) loginForm.classList.toggle("hidden", normalized !== "login");
+  if (signupForm) signupForm.classList.toggle("hidden", normalized !== "signup");
+  if (forgotForm) forgotForm.classList.toggle("hidden", normalized !== "forgot");
+  if (tablist) tablist.classList.toggle("hidden", normalized === "forgot");
+  if (tabLogin) tabLogin.setAttribute("aria-selected", String(normalized === "login"));
+  if (tabSignup) tabSignup.setAttribute("aria-selected", String(normalized === "signup"));
 
-  const isSecurity = tab === "forgot" || tab === "reset_new";
+  const isSecurity = normalized === "forgot";
   if (notebookArt) notebookArt.classList.toggle("hidden", isSecurity);
   if (securityArt) securityArt.classList.toggle("hidden", !isSecurity);
-  if (logoutPill) logoutPill.classList.toggle("hidden", !(tab === "login" && isSmartLoggedOut));
+  if (logoutPill) logoutPill.classList.toggle("hidden", !(normalized === "login" && isSmartLoggedOut));
 
-  if (tab === "login") {
+  if (normalized === "login") {
     if (titleEl) titleEl.textContent = "Welcome to NoteVault";
     if (subEl) subEl.innerHTML = '<span class="auth-desktop-inline">Sign in to your account</span><span class="auth-mobile-inline">Sign in to access your notes</span>';
     if (storyHeadingEl) {
@@ -2156,19 +1901,14 @@ function switchAuthTab(tab) {
         : "Capture your thoughts,<br />anywhere.";
     }
     if (storySubEl) storySubEl.innerHTML = "Organize your notes, ideas, and tasks<br />in one secure place.";
-  } else if (tab === "signup") {
+  } else if (normalized === "signup") {
     if (titleEl) titleEl.textContent = "Create an Account";
     if (subEl) subEl.textContent = "Sign up to start saving your notes";
     if (storyHeadingEl) storyHeadingEl.innerHTML = "Start your note-taking<br />journey.";
     if (storySubEl) storySubEl.innerHTML = "Create a free account to keep your<br />ideas organized and safe.";
-  } else if (tab === "forgot") {
-    if (titleEl) titleEl.textContent = "Forgot Password?";
-    if (subEl) subEl.textContent = "Enter your registered email address to receive a 6-digit OTP.";
-    if (storyHeadingEl) storyHeadingEl.textContent = "Reset your password";
-    if (storySubEl) storySubEl.innerHTML = "We will help you get back to your notes<br />safely.";
   } else {
-    if (titleEl) titleEl.textContent = "Create New Password";
-    if (subEl) subEl.textContent = "Set a strong new password for your NoteVault account";
+    if (titleEl) titleEl.textContent = "Forgot Password?";
+    if (subEl) subEl.textContent = "Enter your registered email address to receive a password reset link.";
     if (storyHeadingEl) storyHeadingEl.textContent = "Reset your password";
     if (storySubEl) storySubEl.innerHTML = "We will help you get back to your notes<br />safely.";
   }
@@ -2472,11 +2212,11 @@ function closeAllProfileSubpages(options) {
   const editBtn = document.getElementById("profile-edit-btn");
   if (editBtn) editBtn.setAttribute("aria-pressed", "false");
   if (!opts.skipClearDelete) {
-    if (typeof setDeleteAccountConfirmBusy === "function") setDeleteAccountConfirmBusy(false);
+    if (typeof setDeleteAccountBusy === "function") setDeleteAccountBusy(false);
     if (typeof clearDeleteAccountInputs === "function") clearDeleteAccountInputs();
   }
-  if (typeof resetProfileEmailOtpStep === "function") {
-    resetProfileEmailOtpStep({ keepInputs: false });
+  if (typeof resetProfileEmailChangeNotice === "function") {
+    resetProfileEmailChangeNotice();
   }
   showProfileSubpage("");
   return true;
@@ -2487,8 +2227,8 @@ function setProfileEditMode(editing) {
   const nameField = document.getElementById("profile-field-name");
   const editBtn = document.getElementById("profile-edit-btn");
 
-  if (typeof resetProfileEmailOtpStep === "function") {
-    resetProfileEmailOtpStep({ keepInputs: false });
+  if (typeof resetProfileEmailChangeNotice === "function") {
+    resetProfileEmailChangeNotice();
   }
   if (isEditingProfile) {
     showProfileSubpage("profile-details-modal");
@@ -2627,25 +2367,7 @@ function showAuthScreenFallback() {
   if (searchWrap) searchWrap.classList.remove("lg:flex");
   if (pill) pill.classList.remove("hidden");
   if (authScreen) authScreen.classList.remove("hidden");
-  if (isSmartLoggedOut) {
-    clearOtpRecoveryState();
-    switchAuthTab("login");
-  } else if (isLoginViewParam) {
-    switchAuthTab("login");
-  } else {
-    const recovered = loadOtpRecoveryState();
-    if (recovered && recovered.mode === "signup") {
-      const remResend = Math.max(0, Math.ceil((Number(recovered.resendAt) - Date.now()) / 1000));
-      switchAuthTab("signup");
-      enterSignupOtpStep2(recovered.name, recovered.email, remResend);
-    } else if (recovered && recovered.mode === "forgot") {
-      const remResend = Math.max(0, Math.ceil((Number(recovered.resendAt) - Date.now()) / 1000));
-      switchAuthTab("forgot");
-      enterForgotOtpStep2(recovered.email, remResend);
-    } else {
-      switchAuthTab("login");
-    }
-  }
+  switchAuthTab("login");
   setAuthLoading(false);
   if (pwaController) pwaController.syncVisibility(false);
 }
@@ -2978,6 +2700,9 @@ async function logoutUser(options) {
   if (prevSession && !opts.skipRemoteLogout) {
     apiPost({ action: "logout", userId: prevSession.userId, sessionToken: prevSession.sessionToken }).catch(() => {});
   }
+  if (opts.explicit !== false && window.NoteVaultBackend && typeof window.NoteVaultBackend.signOutFirebaseAuth === "function") {
+    window.NoteVaultBackend.signOutFirebaseAuth().catch(() => {});
+  }
   closeEditModal();
   closeShareModal();
   closeEmptyBinModal();
@@ -3018,9 +2743,8 @@ async function logoutUser(options) {
   if (pwaController) pwaController.syncVisibility(false);
   if (opts.explicit !== false) {
     isSmartLoggedOut = true;
-    clearOtpRecoveryState();
-    resetSignupOtpStep1({ clearStorage: false });
-    resetForgotOtpStep1({ clearStorage: false });
+    resetSignupVerifyPanel();
+    resetForgotResetPanel();
     try {
       const nextUrl = new URL(window.location.href);
       nextUrl.searchParams.delete("view");
@@ -5829,7 +5553,6 @@ async function handleGoogleAuthClick(activeBtnId) {
     if (res && res.success && res.data) {
       lastSyncedOneSignalSubId = res.data.latestDeviceId || "";
       isSmartLoggedOut = false;
-      clearOtpRecoveryState();
       showNoteVaultToast(
         "success",
         res.data.isNewUser
@@ -5868,15 +5591,6 @@ if (authGoogleBtn) {
   authGoogleBtn.addEventListener("click", () => handleGoogleAuthClick("auth-google-btn"));
 }
 
-const resetBackToLoginBtn = document.getElementById("reset-back-to-login-btn");
-if (resetBackToLoginBtn) {
-  resetBackToLoginBtn.addEventListener("click", () => {
-    otpResetToken = "";
-    resetForgotOtpStep1();
-    switchAuthTab("login");
-  });
-}
-
 const toggleSignupPasswordBtn = document.getElementById("toggle-signup-password-btn");
 if (toggleSignupPasswordBtn) {
   toggleSignupPasswordBtn.addEventListener("click", () => {
@@ -5890,38 +5604,6 @@ if (toggleSignupPasswordBtn) {
       "password"
     );
     toggleSignupPasswordBtn.setAttribute("aria-pressed", String(show));
-  });
-}
-
-const toggleResetNewBtn = document.getElementById("toggle-reset-new-btn");
-if (toggleResetNewBtn) {
-  toggleResetNewBtn.addEventListener("click", () => {
-    const inp = document.getElementById("reset-new-password");
-    const show = inp ? inp.type === "password" : false;
-    setPasswordFieldVisibility(
-      "reset-new-password",
-      "toggle-reset-new-btn",
-      "reset-new-eye-icon",
-      show,
-      "new password"
-    );
-    toggleResetNewBtn.setAttribute("aria-pressed", String(show));
-  });
-}
-
-const toggleResetConfirmBtn = document.getElementById("toggle-reset-confirm-btn");
-if (toggleResetConfirmBtn) {
-  toggleResetConfirmBtn.addEventListener("click", () => {
-    const inp = document.getElementById("reset-confirm-password");
-    const show = inp ? inp.type === "password" : false;
-    setPasswordFieldVisibility(
-      "reset-confirm-password",
-      "toggle-reset-confirm-btn",
-      "reset-confirm-eye-icon",
-      show,
-      "confirm password"
-    );
-    toggleResetConfirmBtn.setAttribute("aria-pressed", String(show));
   });
 }
 
@@ -5968,19 +5650,31 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
   }
   setLoginButtonLoading(true);
   try {
+    const backend =
+      window.NoteVaultBackend && typeof window.NoteVaultBackend.signInWithEmail === "function"
+        ? window.NoteVaultBackend
+        : await ensureFirebaseBackend();
     const latestDeviceId = await waitForOneSignalSubscriptionId(1800);
-    const res = await apiPost({
-      action: "login",
-      email,
-      password,
-      last_device_id: latestDeviceId,
-      latestDeviceId,
-      subscriptionId: latestDeviceId
-    });
-    if (res.success && res.data) {
+    const res =
+      backend && typeof backend.signInWithEmail === "function"
+        ? await backend.signInWithEmail({
+            email,
+            password,
+            theme: currentTheme,
+            latestDeviceId,
+            subscriptionId: latestDeviceId
+          })
+        : await apiPost({
+            action: "login",
+            email,
+            password,
+            last_device_id: latestDeviceId,
+            latestDeviceId,
+            subscriptionId: latestDeviceId
+          });
+    if (res && res.success && res.data) {
       lastSyncedOneSignalSubId = latestDeviceId || (res.data.latestDeviceId || "");
       isSmartLoggedOut = false;
-      clearOtpRecoveryState();
       showNoteVaultToast("success", "Logged in securely — Redirecting to your notes...");
       enterWorkspace(res.data, res.purgedCount);
       if (!latestDeviceId) {
@@ -5991,7 +5685,7 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
         }).catch(() => {});
       }
     } else {
-      showNoteVaultToast("error", res.message || "Incorrect password.");
+      showNoteVaultToast("error", (res && res.message) || "Invalid email or password.");
     }
   } catch (err) {
     showNoteVaultToast("error", getReadableBackendErrorMessage(err, "Unable to connect right now. Please try again."));
@@ -6024,66 +5718,8 @@ function setSignupButtonState(state) {
   }
 }
 
-function bindOtpBoxGroup(selector) {
-  const boxes = Array.from(document.querySelectorAll(selector));
-  boxes.forEach((box, idx) => {
-    box.addEventListener("input", (e) => {
-      const digits = e.target.value.replace(/\D/g, "");
-      if (!digits) {
-        box.value = "";
-        box.classList.remove("is-filled");
-        return;
-      }
-      if (digits.length > 1) {
-        digits.slice(0, boxes.length - idx).split("").forEach((d, offset) => {
-          if (boxes[idx + offset]) {
-            boxes[idx + offset].value = d;
-            boxes[idx + offset].classList.add("is-filled");
-          }
-        });
-        const focusIdx = Math.min(idx + digits.length, boxes.length - 1);
-        boxes[focusIdx].focus();
-        return;
-      }
-      box.value = digits.charAt(0);
-      box.classList.add("is-filled");
-      if (idx < boxes.length - 1) boxes[idx + 1].focus();
-    });
-
-    box.addEventListener("keydown", (e) => {
-      if (e.key === "Backspace" && !box.value && idx > 0) {
-        boxes[idx - 1].value = "";
-        boxes[idx - 1].classList.remove("is-filled");
-        boxes[idx - 1].focus();
-      } else if (e.key === "ArrowLeft" && idx > 0) {
-        boxes[idx - 1].focus();
-      } else if (e.key === "ArrowRight" && idx < boxes.length - 1) {
-        boxes[idx + 1].focus();
-      }
-    });
-
-    box.addEventListener("paste", (e) => {
-      const text = (e.clipboardData || window.clipboardData)?.getData("text") || "";
-      const digits = text.replace(/\D/g, "").slice(0, 6);
-      if (!digits) return;
-      e.preventDefault();
-      digits.split("").forEach((d, i) => {
-        if (boxes[i]) {
-          boxes[i].value = d;
-          boxes[i].classList.add("is-filled");
-        }
-      });
-      const lastIdx = Math.min(digits.length - 1, boxes.length - 1);
-      if (boxes[lastIdx]) boxes[lastIdx].focus();
-    });
-  });
-  return boxes;
-}
-
-const signupOtpBoxes = bindOtpBoxGroup("#signup-otp-grid .auth-otp-box");
-const otpBoxes = bindOtpBoxGroup("#forgot-step2-panel .auth-otp-box");
-
-async function handleSendSignupOtpRequest(isResend) {
+document.getElementById("signup-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
   const nameEl = document.getElementById("signup-name");
   const emailEl = document.getElementById("signup-email");
   const passEl = document.getElementById("signup-password");
@@ -6091,347 +5727,141 @@ async function handleSendSignupOtpRequest(isResend) {
   const email = emailEl ? emailEl.value.trim().toLowerCase() : "";
   const password = passEl ? passEl.value : "";
 
-  if (!isResend) {
-    if (fullName.length < 2) return showNoteVaultToast("error", "Full name must be at least 2 characters.");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return showNoteVaultToast("error", "Enter a valid email address.");
-    if (password.length < 6) return showNoteVaultToast("error", "Password must be at least 6 characters.");
-  }
+  if (fullName.length < 2) return showNoteVaultToast("error", "Full name must be at least 2 characters.");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return showNoteVaultToast("error", "Enter a valid email address.");
+  if (password.length < 6) return showNoteVaultToast("error", "Password must be at least 6 characters.");
 
-  const resendBtn = document.getElementById("signup-resend-btn");
-  if (!isResend) setSignupButtonState("loading");
-  if (resendBtn && isResend) {
-    resendBtn.disabled = true;
-    resendBtn.textContent = "Please wait...";
-  }
-
+  setSignupButtonState("loading");
   try {
-    const payload = {
-      action: "send_signup_otp",
+    const backend =
+      window.NoteVaultBackend && typeof window.NoteVaultBackend.signUpWithEmail === "function"
+        ? window.NoteVaultBackend
+        : await ensureFirebaseBackend();
+    if (!backend || typeof backend.signUpWithEmail !== "function") {
+      showNoteVaultToast("error", "Authentication service is still loading. Please try again.");
+      return;
+    }
+
+    const res = await backend.signUpWithEmail({
       fullName,
       email,
+      password,
       theme: currentTheme,
-      isResend: isResend ? "true" : "false"
-    };
-    if (!isResend || (password && password !== "••••••••")) {
-      payload.password = password;
-    }
-    const res = await apiPost(payload);
-    if (res && res.success) {
-      const resendSec = Number(res.resendAfterSec) > 0 ? Number(res.resendAfterSec) : 30;
-      const expiresAt = Number(res.expiresAtMs) > Date.now()
-        ? Number(res.expiresAtMs)
-        : Date.now() + (Number(res.expiresInSec) || 300) * 1000;
-      saveOtpRecoveryState({
-        mode: "signup",
-        name: fullName,
-        email,
-        expiresAt,
-        resendAt: Date.now() + resendSec * 1000
-      });
-      clearSignupOtpBoxes();
-      enterSignupOtpStep2(fullName, email, resendSec);
-      if (signupOtpBoxes[0]) signupOtpBoxes[0].focus();
-      showNoteVaultToast("success", res.message || "6-digit OTP sent! Valid for 5 minutes.");
-    } else {
-      showNoteVaultToast("error", (res && res.message) || "Email already registered! Please login.");
-    }
-  } catch (err) {
-    showNoteVaultToast("error", getReadableBackendErrorMessage(err, "Unable to send OTP right now. Please try again."));
-  } finally {
-    if (!isResend) setSignupButtonState("idle");
-    if (resendBtn && isResend) {
-      resendBtn.disabled = false;
-      resendBtn.textContent = "Resend OTP";
-    }
-  }
-}
-
-async function handleVerifySignupOtpSubmit() {
-  const step2Panel = document.getElementById("signup-otp-step2");
-  if (!step2Panel || step2Panel.classList.contains("hidden")) {
-    handleSendSignupOtpRequest(false);
-    return;
-  }
-  const email = (document.getElementById("signup-email")?.value || signupPendingEmail || "").trim().toLowerCase();
-  const otp = getSignupOtpBoxValues();
-  if (!/^\d{6}$/.test(otp)) {
-    showNoteVaultToast("error", "Enter the complete 6-digit OTP.");
-    return;
-  }
-
-  const verifyBtn = document.getElementById("signup-verify-otp-btn");
-  const verifySpinner = document.getElementById("signup-verify-spinner");
-  const verifyLbl = document.getElementById("signup-verify-label");
-  if (verifyBtn) {
-    verifyBtn.disabled = true;
-    verifyBtn.setAttribute("aria-busy", "true");
-  }
-  if (verifySpinner) verifySpinner.classList.remove("hidden");
-  if (verifyLbl) verifyLbl.textContent = "Please wait...";
-
-  try {
-    const latestDeviceId = await waitForOneSignalSubscriptionId(1800);
-    const res = await apiPost({
-      action: "verify_signup_otp",
-      email,
-      otp,
-      theme: currentTheme,
-      last_device_id: latestDeviceId,
-      latestDeviceId,
-      subscriptionId: latestDeviceId
+      getSubscriptionId: () => waitForOneSignalSubscriptionId(1800)
     });
-    if (res && res.success && res.data) {
-      lastSyncedOneSignalSubId = latestDeviceId || (res.data.latestDeviceId || "");
-      clearOtpRecoveryState();
-      isSmartLoggedOut = false;
-      showNoteVaultToast("success", res.message || "Email verified! Account created successfully.");
-      resetSignupOtpStep1({ clearStorage: true });
-      await new Promise((resolve) => setTimeout(resolve, 650));
-      enterWorkspace(res.data, 0);
-      if (!latestDeviceId) {
-        waitForOneSignalSubscriptionId(3500).then((lateId) => {
-          if (lateId && session && session.userId && session.sessionToken) {
-            syncSubscriptionIdToServer(true);
-          }
-        }).catch(() => {});
+
+    if (res && res.success) {
+      const emailDisplay = document.getElementById("signup-verify-email-display");
+      const verifyPanel = document.getElementById("signup-verify-link-panel");
+      const submitBtn = document.getElementById("signup-submit-btn");
+      const socialBlock = document.getElementById("signup-social-block");
+      if (emailDisplay) emailDisplay.textContent = email;
+      if (verifyPanel) verifyPanel.classList.remove("hidden");
+      if (submitBtn) submitBtn.classList.add("hidden");
+      if (socialBlock) socialBlock.classList.add("hidden");
+      if (nameEl) nameEl.disabled = true;
+      if (emailEl) emailEl.disabled = true;
+      if (passEl) passEl.disabled = true;
+      if (res.data) {
+        persistLocalSession(res.data);
       }
+      showNoteVaultToast(
+        res.verificationSent === false ? "warning" : "success",
+        res.message || "Account created! Check your inbox/spam folder and click the verification link."
+      );
     } else {
-      showNoteVaultToast("error", (res && res.message) || "Invalid or expired OTP.");
-      if (res && (res.code === "OTP_LOCKED" || res.code === "EMAIL_EXISTS")) {
-        clearOtpRecoveryState();
-        resetSignupOtpStep1({ focusEmail: true });
-      }
+      showNoteVaultToast("error", (res && res.message) || "Unable to create account right now.");
     }
   } catch (err) {
-    showNoteVaultToast("error", getReadableBackendErrorMessage(err, "Unable to verify OTP right now. Please try again."));
+    showNoteVaultToast("error", getReadableBackendErrorMessage(err, "Unable to create account right now. Please try again."));
   } finally {
-    if (verifyBtn) {
-      verifyBtn.disabled = false;
-      verifyBtn.setAttribute("aria-busy", "false");
-    }
-    if (verifySpinner) verifySpinner.classList.add("hidden");
-    if (verifyLbl) verifyLbl.textContent = "Verify OTP & Create Account";
+    setSignupButtonState("idle");
   }
-}
-
-document.getElementById("signup-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const step2Panel = document.getElementById("signup-otp-step2");
-  if (step2Panel && !step2Panel.classList.contains("hidden")) {
-    handleVerifySignupOtpSubmit();
-    return;
-  }
-  handleSendSignupOtpRequest(false);
 });
 
-const signupVerifyOtpBtn = document.getElementById("signup-verify-otp-btn");
-if (signupVerifyOtpBtn) {
-  signupVerifyOtpBtn.addEventListener("click", handleVerifySignupOtpSubmit);
-}
-
-const signupResendBtn = document.getElementById("signup-resend-btn");
-if (signupResendBtn) {
-  signupResendBtn.addEventListener("click", () => handleSendSignupOtpRequest(true));
-}
-
-const signupEditEmailBtn = document.getElementById("signup-edit-email-btn");
-if (signupEditEmailBtn) {
-  signupEditEmailBtn.addEventListener("click", () => {
-    resetSignupOtpStep1({ focusEmail: true, clearStorage: true });
+const signupResendVerifyBtn = document.getElementById("signup-resend-verify-btn");
+if (signupResendVerifyBtn) {
+  signupResendVerifyBtn.addEventListener("click", async () => {
+    signupResendVerifyBtn.disabled = true;
+    signupResendVerifyBtn.textContent = "Sending...";
+    try {
+      const backend =
+        window.NoteVaultBackend && typeof window.NoteVaultBackend.resendVerificationEmail === "function"
+          ? window.NoteVaultBackend
+          : await ensureFirebaseBackend();
+      const res = await backend.resendVerificationEmail();
+      showNoteVaultToast(
+        res && res.success ? "success" : "error",
+        (res && res.message) || "Unable to resend verification link."
+      );
+    } catch (err) {
+      showNoteVaultToast("error", getReadableBackendErrorMessage(err, "Unable to resend verification link."));
+    } finally {
+      signupResendVerifyBtn.disabled = false;
+      signupResendVerifyBtn.textContent = "Resend Verification Link";
+    }
   });
 }
 
-// ---- 2-Step OTP Forgot Password Flow ----
-async function handleSendOtpRequest(isResend) {
-  const emailInput = document.getElementById("forgot-email");
-  const sendBtn = document.getElementById("forgot-send-otp-btn");
-  const sendSpinner = document.getElementById("forgot-send-spinner");
-  const sendLbl = document.getElementById("forgot-send-label");
-  const email = emailInput ? emailInput.value.trim().toLowerCase() : "";
-
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    showNoteVaultToast("error", "Please enter a valid registered email address.");
-    if (emailInput && !emailInput.disabled) emailInput.focus();
-    return;
-  }
-
-  if (sendBtn) {
-    sendBtn.disabled = true;
-    sendBtn.setAttribute("aria-busy", "true");
-  }
-  if (sendSpinner) sendSpinner.classList.remove("hidden");
-  if (sendLbl) sendLbl.textContent = "Please wait...";
-
-  try {
-    const res = await apiPost({ action: "send_otp", email });
-    if (res && res.success) {
-      const resendSec = Number(res.resendAfterSec) > 0 ? Number(res.resendAfterSec) : 30;
-      const expiresAt = Number(res.expiresAtMs) > Date.now()
-        ? Number(res.expiresAtMs)
-        : Date.now() + (Number(res.expiresInSec) || 300) * 1000;
-      saveOtpRecoveryState({
-        mode: "forgot",
-        name: "",
-        email,
-        expiresAt,
-        resendAt: Date.now() + resendSec * 1000
-      });
-      clearOtpBoxes();
-      enterForgotOtpStep2(email, resendSec);
-      if (otpBoxes[0]) otpBoxes[0].focus();
-      showNoteVaultToast("success", res.message || "6-digit OTP sent! Valid for 5 minutes.");
-    } else {
-      showNoteVaultToast("error", (res && res.message) || "Email account not found");
-    }
-  } catch (err) {
-    showNoteVaultToast("error", getReadableBackendErrorMessage(err, "Unable to send OTP right now. Please try again."));
-  } finally {
-    if (sendBtn) {
-      sendBtn.disabled = false;
-      sendBtn.setAttribute("aria-busy", "false");
-    }
-    if (sendSpinner) sendSpinner.classList.add("hidden");
-    if (sendLbl) sendLbl.textContent = "Send OTP";
-  }
-}
-
-const forgotSendOtpBtn = document.getElementById("forgot-send-otp-btn");
-if (forgotSendOtpBtn) {
-  forgotSendOtpBtn.addEventListener("click", () => handleSendOtpRequest(false));
-}
-
-const forgotResendBtn = document.getElementById("forgot-resend-btn");
-if (forgotResendBtn) {
-  forgotResendBtn.addEventListener("click", () => handleSendOtpRequest(true));
-}
-
-const forgotChangeEmailBtn = document.getElementById("forgot-change-email-btn");
-if (forgotChangeEmailBtn) {
-  forgotChangeEmailBtn.addEventListener("click", () => {
-    otpVerifiedEmail = "";
-    otpResetToken = "";
-    resetForgotOtpStep1({ focusEmail: true, clearStorage: true });
+const signupGoLoginBtn = document.getElementById("signup-go-login-btn");
+if (signupGoLoginBtn) {
+  signupGoLoginBtn.addEventListener("click", () => {
+    const email = (document.getElementById("signup-email")?.value || "").trim().toLowerCase();
+    const loginEmail = document.getElementById("login-email");
+    if (email && loginEmail) loginEmail.value = email;
+    resetSignupVerifyPanel();
+    switchAuthTab("login");
   });
 }
 
+// ---- Forgot Password (Firebase Auth sendPasswordResetEmail) ----
 const forgotFormEl = document.getElementById("forgot-form");
 if (forgotFormEl) {
   forgotFormEl.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const step2Panel = document.getElementById("forgot-step2-panel");
-    if (step2Panel && step2Panel.classList.contains("hidden")) {
-      handleSendOtpRequest(false);
+    const emailInput = document.getElementById("forgot-email");
+    const sendBtn = document.getElementById("forgot-send-reset-btn");
+    const sendSpinner = document.getElementById("forgot-send-spinner");
+    const sendLbl = document.getElementById("forgot-send-label");
+    const email = emailInput ? emailInput.value.trim().toLowerCase() : "";
+
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      showNoteVaultToast("error", "Please enter a valid registered email address.");
+      if (emailInput) emailInput.focus();
       return;
     }
 
-    const email = (document.getElementById("forgot-email")?.value || otpVerifiedEmail || "").trim().toLowerCase();
-    const otp = getOtpBoxValues();
-    if (!/^\d{6}$/.test(otp)) {
-      showNoteVaultToast("error", "Enter the complete 6-digit OTP.");
-      return;
+    if (sendBtn) {
+      sendBtn.disabled = true;
+      sendBtn.setAttribute("aria-busy", "true");
     }
-
-    const verifyBtn = document.getElementById("forgot-verify-otp-btn");
-    const verifySpinner = document.getElementById("forgot-verify-spinner");
-    const verifyLbl = document.getElementById("forgot-verify-label");
-    if (verifyBtn) {
-      verifyBtn.disabled = true;
-      verifyBtn.setAttribute("aria-busy", "true");
-    }
-    if (verifySpinner) verifySpinner.classList.remove("hidden");
-    if (verifyLbl) verifyLbl.textContent = "Please wait...";
+    if (sendSpinner) sendSpinner.classList.remove("hidden");
+    if (sendLbl) sendLbl.textContent = "Sending...";
 
     try {
-      const res = await apiPost({ action: "verify_otp", email, otp });
-      if (res && res.success && res.resetToken) {
-        otpVerifiedEmail = email;
-        otpResetToken = res.resetToken;
-        stopOtpResendTimer();
-        clearOtpRecoveryState();
-        showNoteVaultToast("success", res.message || "OTP verified! Set your new password.");
-        const np = document.getElementById("reset-new-password");
-        const cp = document.getElementById("reset-confirm-password");
-        if (np) np.value = "";
-        if (cp) cp.value = "";
-        switchAuthTab("reset_new");
-        if (np) np.focus();
-      } else {
-        showNoteVaultToast("error", (res && res.message) || "Invalid or expired OTP.");
-        if (res && res.code === "OTP_LOCKED") {
-          clearOtpBoxes();
-          resetForgotOtpStep1({ focusEmail: true, clearStorage: true });
-        }
-      }
-    } catch (err) {
-      showNoteVaultToast("error", getReadableBackendErrorMessage(err, "Unable to verify OTP right now. Please try again."));
-    } finally {
-      if (verifyBtn) {
-        verifyBtn.disabled = false;
-        verifyBtn.setAttribute("aria-busy", "false");
-      }
-      if (verifySpinner) verifySpinner.classList.add("hidden");
-      if (verifyLbl) verifyLbl.textContent = "Verify OTP";
-    }
-  });
-}
-
-const resetNewFormEl = document.getElementById("reset-new-form");
-if (resetNewFormEl) {
-  resetNewFormEl.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const newPassword = document.getElementById("reset-new-password")?.value || "";
-    const confirmPassword = document.getElementById("reset-confirm-password")?.value || "";
-
-    if (newPassword.length < 6) {
-      showNoteVaultToast("error", "Password must be at least 6 characters.");
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      showNoteVaultToast("error", "Passwords do not match.");
-      return;
-    }
-
-    const btn = document.getElementById("reset-update-btn");
-    const spinner = document.getElementById("reset-update-spinner");
-    const lbl = document.getElementById("reset-update-label");
-    if (btn) {
-      btn.disabled = true;
-      btn.setAttribute("aria-busy", "true");
-    }
-    if (spinner) spinner.classList.remove("hidden");
-    if (lbl) lbl.textContent = "Please wait...";
-
-    try {
-      const res = await apiPost({
-        action: "reset_password_otp",
-        email: otpVerifiedEmail,
-        resetToken: otpResetToken,
-        newPassword,
-        confirmPassword
-      });
+      const backend =
+        window.NoteVaultBackend && typeof window.NoteVaultBackend.sendPasswordReset === "function"
+          ? window.NoteVaultBackend
+          : await ensureFirebaseBackend();
+      const res = await backend.sendPasswordReset(email);
       if (res && res.success) {
-        clearOtpRecoveryState();
-        showNoteVaultToast("success", res.message || "Password updated successfully! Please login.");
-        const loginEmail = document.getElementById("login-email");
-        const loginPwd = document.getElementById("login-password");
-        if (loginEmail && otpVerifiedEmail) loginEmail.value = otpVerifiedEmail;
-        if (loginPwd) loginPwd.value = "";
-        otpVerifiedEmail = "";
-        otpResetToken = "";
-        resetForgotOtpStep1({ clearStorage: true });
-        switchAuthTab("login");
+        const sentPanel = document.getElementById("forgot-reset-sent-panel");
+        const sentEmail = document.getElementById("forgot-reset-sent-email");
+        if (sentEmail) sentEmail.textContent = email;
+        if (sentPanel) sentPanel.classList.remove("hidden");
+        showNoteVaultToast("success", res.message || "Password reset link sent! Check your inbox and spam folder.");
       } else {
-        showNoteVaultToast("error", (res && res.message) || "Invalid or expired OTP.");
+        showNoteVaultToast("error", (res && res.message) || "Unable to send password reset link.");
       }
     } catch (err) {
-      showNoteVaultToast("error", getReadableBackendErrorMessage(err, "Unable to update password right now. Please try again."));
+      showNoteVaultToast("error", getReadableBackendErrorMessage(err, "Unable to send password reset link right now."));
     } finally {
-      if (btn) {
-        btn.disabled = false;
-        btn.setAttribute("aria-busy", "false");
+      if (sendBtn) {
+        sendBtn.disabled = false;
+        sendBtn.setAttribute("aria-busy", "false");
       }
-      if (spinner) spinner.classList.add("hidden");
-      if (lbl) lbl.textContent = "Update Password";
+      if (sendSpinner) sendSpinner.classList.add("hidden");
+      if (sendLbl) sendLbl.textContent = "Send Reset Link";
     }
   });
 }
@@ -9567,144 +8997,90 @@ document.getElementById("change-pass-form").addEventListener("submit", async (e)
   }
 });
 
-// Delete Account Two-Step Modal Flow (Verify Email/Username & Password -> 6-Digit OTP Verification & Delete)
-let pendingDeleteAccountCreds = null;
+// Delete Account Flow (Firebase Auth Re-authentication: Password or Google Popup -> deleteUser)
 let deleteAccountInFlight = false;
-let deleteAccountOtpSendBusy = false;
-let delAcctResendTimer = null;
-const delAcctOtpBoxes = bindOtpBoxGroup("#del-acct-otp-grid .del-acct-otp-box");
-
-function getDeleteAcctOtpValue() {
-  return Array.from(document.querySelectorAll("#del-acct-otp-grid .del-acct-otp-box"))
-    .map((el) => String(el.value || "").replace(/\D/g, ""))
-    .join("");
-}
-
-function clearDeleteAcctOtpBoxes() {
-  document.querySelectorAll("#del-acct-otp-grid .del-acct-otp-box").forEach((el) => {
-    el.value = "";
-    el.classList.remove("is-filled");
-  });
-}
-
-function stopDeleteAcctOtpResendTimer() {
-  if (delAcctResendTimer) {
-    clearInterval(delAcctResendTimer);
-    delAcctResendTimer = null;
-  }
-}
-
-function startDeleteAcctOtpResendTimer(seconds) {
-  stopDeleteAcctOtpResendTimer();
-  let remaining = Math.max(0, Number(seconds) || 30);
-  const countdownEl = document.getElementById("del-acct-resend-countdown");
-  const resendBtn = document.getElementById("del-acct-resend-btn");
-
-  const renderTick = () => {
-    if (remaining <= 0) {
-      stopDeleteAcctOtpResendTimer();
-      if (countdownEl) countdownEl.classList.add("hidden");
-      if (resendBtn) {
-        resendBtn.classList.remove("hidden");
-        resendBtn.disabled = false;
-      }
-      return;
-    }
-    const mm = String(Math.floor(remaining / 60)).padStart(2, "0");
-    const ss = String(remaining % 60).padStart(2, "0");
-    if (countdownEl) {
-      countdownEl.classList.remove("hidden");
-      countdownEl.innerHTML = 'Resend OTP in <strong class="text-rose-300">' + mm + ":" + ss + "</strong>";
-    }
-    if (resendBtn) resendBtn.classList.add("hidden");
-  };
-
-  renderTick();
-  if (remaining > 0) {
-    delAcctResendTimer = setInterval(() => {
-      remaining -= 1;
-      renderTick();
-    }, 1000);
-  }
-}
 
 function clearDeleteAccountInputs() {
-  pendingDeleteAccountCreds = null;
-  deleteAccountOtpSendBusy = false;
-  stopDeleteAcctOtpResendTimer();
-  clearDeleteAcctOtpBoxes();
   const emailEl = document.getElementById("del-acct-email");
   const passEl = document.getElementById("del-acct-password");
   if (emailEl) emailEl.value = "";
   if (passEl) passEl.value = "";
-  const nextBtn = document.getElementById("del-acct-next-btn");
-  if (nextBtn) {
-    nextBtn.disabled = false;
-    nextBtn.textContent = "Send 6-Digit OTP";
-  }
-  const resendBtn = document.getElementById("del-acct-resend-btn");
-  if (resendBtn) resendBtn.disabled = false;
   setPasswordFieldVisibility("del-acct-password", "toggle-del-acct-password-btn", "del-acct-password-eye-icon", false, "password");
 }
 
-function setDeleteAccountConfirmBusy(busy) {
+function setDeleteAccountBusy(busy, isGoogleMode) {
   deleteAccountInFlight = Boolean(busy);
-  const yesBtn = document.getElementById("del-acct-confirm-yes-btn");
-  const cancelBtn = document.getElementById("del-acct-confirm-cancel-btn");
-  const resendBtn = document.getElementById("del-acct-resend-btn");
+  const nextBtn = document.getElementById("del-acct-next-btn");
+  const googleBtn = document.getElementById("del-acct-google-reauth-btn");
+  const cancelBtn = document.getElementById("del-acct-cancel-btn");
   const backBtn = document.getElementById("profile-subpage-back-btn");
   const spinner = document.getElementById("del-acct-spinner");
   const label = document.getElementById("del-acct-confirm-label");
-  if (yesBtn) yesBtn.disabled = deleteAccountInFlight;
+  const googleSpinner = document.getElementById("del-acct-google-spinner");
+  const googleLabel = document.getElementById("del-acct-google-label");
+  if (nextBtn) nextBtn.disabled = deleteAccountInFlight;
+  if (googleBtn) googleBtn.disabled = deleteAccountInFlight;
   if (cancelBtn) cancelBtn.disabled = deleteAccountInFlight;
-  if (resendBtn) resendBtn.disabled = deleteAccountInFlight;
   if (backBtn) backBtn.disabled = deleteAccountInFlight;
-  delAcctOtpBoxes.forEach((box) => {
-    box.disabled = deleteAccountInFlight;
-  });
-  if (spinner) spinner.classList.toggle("hidden", !deleteAccountInFlight);
-  if (label) label.textContent = deleteAccountInFlight ? "Deleting..." : "Verify OTP & Delete";
+  if (spinner) spinner.classList.toggle("hidden", !deleteAccountInFlight || Boolean(isGoogleMode));
+  if (label) label.textContent = deleteAccountInFlight && !isGoogleMode ? "Deleting..." : "Verify & Delete Account";
+  if (googleSpinner) googleSpinner.classList.toggle("hidden", !deleteAccountInFlight || !isGoogleMode);
+  if (googleLabel) googleLabel.textContent = deleteAccountInFlight && isGoogleMode ? "Verifying & Deleting..." : "Verify with Google & Delete Account";
+}
+
+function setDeleteAccountConfirmBusy(busy) {
+  setDeleteAccountBusy(busy, false);
+}
+
+function syncDeleteAccountProviderUI() {
+  const info =
+    window.NoteVaultBackend && typeof window.NoteVaultBackend.getCurrentAuthProviderInfo === "function"
+      ? window.NoteVaultBackend.getCurrentAuthProviderInfo()
+      : { hasFirebaseUser: false, isGoogle: false, hasPassword: false };
+  const useGoogle = Boolean(info.hasFirebaseUser && info.isGoogle && !info.hasPassword);
+
+  const emailFields = document.getElementById("del-acct-email-fields");
+  const googlePanel = document.getElementById("del-acct-google-reauth-panel");
+  const googleEmailEl = document.getElementById("del-acct-google-email");
+  const submitBtn = document.getElementById("del-acct-next-btn");
+  const googleBtn = document.getElementById("del-acct-google-reauth-btn");
+
+  if (emailFields) emailFields.classList.toggle("hidden", useGoogle);
+  if (googlePanel) googlePanel.classList.toggle("hidden", !useGoogle);
+  if (googleEmailEl && session) googleEmailEl.textContent = session.email || info.email || "your account";
+  if (submitBtn) submitBtn.classList.toggle("hidden", useGoogle);
+  if (googleBtn) googleBtn.classList.toggle("hidden", !useGoogle);
+  return useGoogle;
 }
 
 function openDeleteAccountModal() {
   if (!ensureSessionForProfileModal()) return;
   clearDeleteAccountInputs();
-  showProfileSubpage("delete-account-modal");
-  const emailEl = document.getElementById("del-acct-email");
-  if (emailEl) {
-    try { emailEl.focus(); } catch (_) {}
+  const useGoogle = syncDeleteAccountProviderUI();
+  setDeleteAccountBusy(false, useGoogle);
+  showProfileSubpage("delete-account-modal", "Delete Account");
+  if (!useGoogle) {
+    const emailEl = document.getElementById("del-acct-email");
+    if (emailEl) {
+      if (session && session.email) emailEl.value = session.email;
+      try {
+        const passEl = document.getElementById("del-acct-password");
+        (emailEl.value && passEl ? passEl : emailEl).focus();
+      } catch (_) {}
+    }
   }
 }
 
 function closeDeleteAccountModals(force) {
   if (deleteAccountInFlight && !force) return;
-  const wasDeleteSubpage =
-    activeProfileSubpage === "delete-account-modal" ||
-    activeProfileSubpage === "delete-account-confirm-modal";
-  setDeleteAccountConfirmBusy(false);
+  const wasDeleteSubpage = activeProfileSubpage === "delete-account-modal";
+  setDeleteAccountBusy(false, false);
   clearDeleteAccountInputs();
   if (wasDeleteSubpage) {
     showProfileSubpage("");
   } else {
     const step1 = document.getElementById("delete-account-modal");
-    const step2 = document.getElementById("delete-account-confirm-modal");
     if (step1) step1.classList.add("hidden");
-    if (step2) step2.classList.add("hidden");
-  }
-}
-
-function openDeleteAccountConfirmModal(creds) {
-  pendingDeleteAccountCreds = creds;
-  const emailDisplay = document.getElementById("del-acct-confirm-email");
-  const otpTargetDisplay = document.getElementById("del-acct-otp-target");
-  if (emailDisplay) emailDisplay.textContent = creds.email;
-  if (otpTargetDisplay) otpTargetDisplay.textContent = creds.targetEmail || creds.email;
-  clearDeleteAcctOtpBoxes();
-  setDeleteAccountConfirmBusy(false);
-  showProfileSubpage("delete-account-confirm-modal", "Verify OTP & Delete Account");
-  startDeleteAcctOtpResendTimer(creds.resendAfterSec || 30);
-  if (delAcctOtpBoxes[0]) {
-    try { delAcctOtpBoxes[0].focus(); } catch (_) {}
   }
 }
 
@@ -9713,9 +9089,6 @@ if (profileDeleteAccountBtn) profileDeleteAccountBtn.addEventListener("click", o
 
 const delAcctCancelBtn = document.getElementById("del-acct-cancel-btn");
 if (delAcctCancelBtn) delAcctCancelBtn.addEventListener("click", () => closeDeleteAccountModals());
-
-const delAcctConfirmCancelBtn = document.getElementById("del-acct-confirm-cancel-btn");
-if (delAcctConfirmCancelBtn) delAcctConfirmCancelBtn.addEventListener("click", () => closeDeleteAccountModals());
 
 const toggleDelAcctPasswordBtn = document.getElementById("toggle-del-acct-password-btn");
 if (toggleDelAcctPasswordBtn) {
@@ -9731,147 +9104,28 @@ if (toggleDelAcctPasswordBtn) {
   });
 }
 
-async function sendDeleteAccountOtpRequest(creds, isResend) {
-  if (!session || deleteAccountOtpSendBusy || deleteAccountInFlight) return;
-  const nextBtn = document.getElementById("del-acct-next-btn");
-  const resendBtn = document.getElementById("del-acct-resend-btn");
-  deleteAccountOtpSendBusy = true;
-  if (nextBtn) {
-    nextBtn.disabled = true;
-    nextBtn.textContent = "Sending OTP...";
-  }
-  if (resendBtn) resendBtn.disabled = true;
-
-  try {
-    const res = await apiPost({
-      action: "send_delete_account_otp",
-      userId: session.userId,
-      sessionToken: session.sessionToken,
-      email: creds.email,
-      password: creds.password
-    });
-
-    if (res && res.success) {
-      const targetEmail = String(res.targetEmail || session.email || creds.email).trim();
-      const nextCreds = Object.assign({}, creds, {
-        targetEmail,
-        resendAfterSec: Number(res.resendAfterSec) > 0 ? Number(res.resendAfterSec) : 30
-      });
-      if (isResend) {
-        pendingDeleteAccountCreds = nextCreds;
-        clearDeleteAcctOtpBoxes();
-        startDeleteAcctOtpResendTimer(nextCreds.resendAfterSec);
-        if (delAcctOtpBoxes[0]) {
-          try { delAcctOtpBoxes[0].focus(); } catch (_) {}
-        }
-      } else {
-        openDeleteAccountConfirmModal(nextCreds);
-      }
-      notify("success", "6-Digit OTP Sent", res.message || ("6-digit OTP sent to " + targetEmail + "!"));
-      return;
-    }
-
-    if (res && (res.code === "UNSUPPORTED_ACTION" || /unsupported post action|temporarily unavailable/i.test(String(res.message || "")))) {
-      notify("warning", "Update Required", "Backend Apps Script needs to be redeployed for account deletion OTP verification.", 6000);
-      return;
-    }
-    if (res && res.code === "INVALID_CREDENTIALS") {
-      pendingDeleteAccountCreds = null;
-      showProfileSubpage("delete-account-modal", "Delete Account");
-      const passEl = document.getElementById("del-acct-password");
-      if (passEl) {
-        passEl.value = "";
-        passEl.focus();
-      }
-      notify("error", "Verification Failed", res.message || "Email or password is incorrect.", 5000);
-      return;
-    }
-    if (res && res.code === "UNAUTHORIZED") {
-      closeDeleteAccountModals(true);
-      await logoutUser({ explicit: true, silentToast: true, skipRemoteLogout: true });
-      notify("error", "Session Expired", "Please sign in again before deleting your account.", 5000);
-      return;
-    }
-    notify("error", "Could Not Send OTP", (res && res.message) || "Unable to send verification OTP right now.", 5000);
-  } catch (err) {
-    notify("error", "Connection Error", "Unable to connect right now. Please try again.");
-  } finally {
-    deleteAccountOtpSendBusy = false;
-    if (nextBtn) {
-      nextBtn.disabled = false;
-      nextBtn.textContent = "Send 6-Digit OTP";
-    }
-    if (resendBtn) resendBtn.disabled = false;
-  }
-}
-
-const deleteAccountForm = document.getElementById("delete-account-form");
-if (deleteAccountForm) {
-  deleteAccountForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (!session || deleteAccountOtpSendBusy) return;
-    const email = (document.getElementById("del-acct-email").value || "").trim();
-    const password = document.getElementById("del-acct-password").value || "";
-
-    if (!email) {
-      notify("error", "Required Field", "Enter your email or username.");
-      document.getElementById("del-acct-email").focus();
-      return;
-    }
-    const idMatches =
-      window.SheetKeepUtils && typeof window.SheetKeepUtils.matchesSignedInIdentifier === "function"
-        ? window.SheetKeepUtils.matchesSignedInIdentifier(session, email)
-        : email.toLowerCase() === String(session.email || "").trim().toLowerCase();
-    if (!idMatches) {
-      notify("error", "Account Mismatch", "Email or username does not match your signed-in account.");
-      document.getElementById("del-acct-email").focus();
-      return;
-    }
-    if (!password) {
-      notify("error", "Required Field", "Enter your account password.");
-      document.getElementById("del-acct-password").focus();
-      return;
-    }
-
-    await sendDeleteAccountOtpRequest({ email, password }, false);
-  });
-}
-
-const delAcctResendBtn = document.getElementById("del-acct-resend-btn");
-if (delAcctResendBtn) {
-  delAcctResendBtn.addEventListener("click", async () => {
-    if (!pendingDeleteAccountCreds) return;
-    await sendDeleteAccountOtpRequest(pendingDeleteAccountCreds, true);
-  });
-}
-
-async function submitDeleteAccountWithOtp() {
-  if (!session || !pendingDeleteAccountCreds || deleteAccountInFlight) return;
-  const otp = getDeleteAcctOtpValue();
-  const isCompleteOtp =
-    window.SheetKeepUtils && typeof window.SheetKeepUtils.isCompleteSixDigitOtp === "function"
-      ? window.SheetKeepUtils.isCompleteSixDigitOtp(otp)
-      : /^\d{6}$/.test(otp);
-  if (!isCompleteOtp) {
-    notify("error", "Enter 6-Digit OTP", "Please enter all 6 digits of your verification OTP.");
-    const firstEmpty = delAcctOtpBoxes.find((b) => !String(b.value || "").trim()) || delAcctOtpBoxes[0];
-    if (firstEmpty) firstEmpty.focus();
-    return;
-  }
-
+async function performVerifiedAccountDeletion(opts) {
+  if (!session || deleteAccountInFlight) return;
+  const options = opts || {};
+  const useGoogle = options.method === "google";
   const activeUserId = session.userId;
   const activeToken = session.sessionToken;
-  const creds = pendingDeleteAccountCreds;
-  setDeleteAccountConfirmBusy(true);
+
+  setDeleteAccountBusy(true, useGoogle);
   try {
-    const res = await apiPost({
-      action: "delete_account",
+    const backend =
+      window.NoteVaultBackend && typeof window.NoteVaultBackend.reauthenticateAndDeleteAccount === "function"
+        ? window.NoteVaultBackend
+        : await ensureFirebaseBackend();
+
+    const res = await backend.reauthenticateAndDeleteAccount({
       userId: activeUserId,
       sessionToken: activeToken,
-      email: creds.email,
-      password: creds.password,
-      otp: otp
+      email: options.email || session.email || "",
+      password: options.password || "",
+      method: useGoogle ? "google" : "password"
     });
+
     if (res && res.success) {
       safeStorage.remove("sheetkeep_cache_" + activeUserId);
       safeStorage.remove("sheetkeep_pins_" + activeUserId);
@@ -9880,59 +9134,64 @@ async function submitDeleteAccountWithOtp() {
       closeDeleteAccountModals(true);
       await logoutUser({ explicit: true, silentToast: true, skipRemoteLogout: true });
       notify("success", "Account Deleted", "Your account and all saved data have been permanently deleted.", 6000);
-    } else if (res && (res.code === "OTP_INVALID" || res.code === "OTP_REQUIRED" || res.code === "OTP_LOCKED")) {
-      setDeleteAccountConfirmBusy(false);
-      clearDeleteAcctOtpBoxes();
-      if (res.code === "OTP_LOCKED") {
-        stopDeleteAcctOtpResendTimer();
-        const countdownEl = document.getElementById("del-acct-resend-countdown");
-        const resendBtn = document.getElementById("del-acct-resend-btn");
-        if (countdownEl) countdownEl.classList.add("hidden");
-        if (resendBtn) {
-          resendBtn.classList.remove("hidden");
-          resendBtn.disabled = false;
-        }
-      }
-      if (delAcctOtpBoxes[0]) delAcctOtpBoxes[0].focus();
-      notify("error", "Invalid OTP", res.message || "The 6-digit OTP is incorrect or expired.", 5000);
-    } else if (res && (res.code === "UNSUPPORTED_ACTION" || /unsupported post action|temporarily unavailable/i.test(String(res.message || "")))) {
-      console.error("[AccountDelete] Action unsupported on server:", res);
-      closeDeleteAccountModals(true);
-      notify("warning", "Unavailable", "This feature is temporarily unavailable. Please try again later.", 6000);
-    } else if (res && res.code === "INVALID_CREDENTIALS") {
-      setDeleteAccountConfirmBusy(false);
-      showProfileSubpage("delete-account-modal", "Delete Account");
-      pendingDeleteAccountCreds = null;
-      const passEl = document.getElementById("del-acct-password");
-      if (passEl) passEl.value = "";
-      if (passEl) passEl.focus();
-      notify("error", "Verification Failed", res.message || "Email or password is incorrect.", 5000);
     } else if (res && res.code === "UNAUTHORIZED") {
       closeDeleteAccountModals(true);
       await logoutUser({ explicit: true, silentToast: true, skipRemoteLogout: true });
       notify("error", "Session Expired", "Please sign in again before deleting your account.", 5000);
     } else {
-      setDeleteAccountConfirmBusy(false);
-      notify("error", "Delete Failed", (res && res.message) || "Unable to delete account right now.");
+      setDeleteAccountBusy(false, useGoogle);
+      if (!useGoogle) {
+        const passEl = document.getElementById("del-acct-password");
+        if (passEl) {
+          passEl.value = "";
+          passEl.focus();
+        }
+      }
+      notify("error", "Verification Failed", (res && res.message) || "Could not verify your identity to delete this account.", 5000);
     }
   } catch (err) {
-    setDeleteAccountConfirmBusy(false);
+    setDeleteAccountBusy(false, useGoogle);
     notify("error", "Connection Error", "Unable to connect right now. Please try again.");
   }
 }
 
-delAcctOtpBoxes.forEach((box) => {
-  box.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      submitDeleteAccountWithOtp();
-    }
-  });
-});
+const deleteAccountForm = document.getElementById("delete-account-form");
+if (deleteAccountForm) {
+  deleteAccountForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!session || deleteAccountInFlight) return;
+    const email = (document.getElementById("del-acct-email")?.value || "").trim();
+    const password = document.getElementById("del-acct-password")?.value || "";
 
-const delAcctConfirmYesBtn = document.getElementById("del-acct-confirm-yes-btn");
-if (delAcctConfirmYesBtn) {
-  delAcctConfirmYesBtn.addEventListener("click", submitDeleteAccountWithOtp);
+    if (!email) {
+      notify("error", "Required Field", "Enter your email or username.");
+      document.getElementById("del-acct-email")?.focus();
+      return;
+    }
+    const idMatches =
+      window.SheetKeepUtils && typeof window.SheetKeepUtils.matchesSignedInIdentifier === "function"
+        ? window.SheetKeepUtils.matchesSignedInIdentifier(session, email)
+        : email.toLowerCase() === String(session.email || "").trim().toLowerCase();
+    if (!idMatches) {
+      notify("error", "Account Mismatch", "Email or username does not match your signed-in account.");
+      document.getElementById("del-acct-email")?.focus();
+      return;
+    }
+    if (!password) {
+      notify("error", "Required Field", "Enter your current password.");
+      document.getElementById("del-acct-password")?.focus();
+      return;
+    }
+
+    await performVerifiedAccountDeletion({ email, password, method: "password" });
+  });
+}
+
+const delAcctGoogleReauthBtn = document.getElementById("del-acct-google-reauth-btn");
+if (delAcctGoogleReauthBtn) {
+  delAcctGoogleReauthBtn.addEventListener("click", async () => {
+    await performVerifiedAccountDeletion({ method: "google" });
+  });
 }
 
 // Profile Quick-Action Copy Email/Username Button
@@ -10902,274 +10161,45 @@ if (profilePhoneFieldEl) {
   });
 }
 
-let profileEmailOtpPending = "";
-let profileOtpResendTimer = null;
-let profileOtpResendRemaining = 0;
-
-function stopProfileOtpResendTimer() {
-  if (profileOtpResendTimer) {
-    window.clearInterval(profileOtpResendTimer);
-    profileOtpResendTimer = null;
-  }
+function resetProfileEmailChangeNotice() {
+  const notice = document.getElementById("profile-email-link-notice");
+  const target = document.getElementById("profile-email-link-target");
+  if (notice) notice.classList.add("hidden");
+  if (target) target.textContent = "";
 }
 
-function updateProfileOtpResendUI() {
-  const countdownEl = document.getElementById("profile-email-resend-countdown");
-  const resendBtn = document.getElementById("profile-email-resend-btn");
-  if (!countdownEl || !resendBtn) return;
-  if (profileOtpResendRemaining > 0) {
-    const secs = String(profileOtpResendRemaining).padStart(2, "0");
-    countdownEl.innerHTML = 'Resend OTP in <strong class="text-indigo-300 tabular-nums">00:' + secs + "</strong>";
-    countdownEl.classList.remove("hidden");
-    resendBtn.classList.add("hidden");
-  } else {
-    countdownEl.classList.add("hidden");
-    resendBtn.classList.remove("hidden");
-  }
-}
-
-function startProfileOtpResendTimer(seconds) {
-  stopProfileOtpResendTimer();
-  profileOtpResendRemaining = Math.max(0, Math.floor(Number(seconds) || 0));
-  updateProfileOtpResendUI();
-  if (profileOtpResendRemaining <= 0) return;
-  profileOtpResendTimer = window.setInterval(() => {
-    profileOtpResendRemaining -= 1;
-    if (profileOtpResendRemaining <= 0) {
-      profileOtpResendRemaining = 0;
-      stopProfileOtpResendTimer();
-    }
-    updateProfileOtpResendUI();
-  }, 1000);
-}
-
-const profileOtpBoxes = bindOtpBoxGroup("#profile-email-otp-grid .profile-otp-box");
-profileOtpBoxes.forEach((box) => {
-  box.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      const verifyBtn = document.getElementById("profile-verify-otp-save-btn");
-      if (verifyBtn && !verifyBtn.disabled) verifyBtn.click();
-    }
-  });
-});
-
-function getProfileOtpBoxValues() {
-  return Array.from(document.querySelectorAll("#profile-email-otp-grid .profile-otp-box"))
-    .map((el) => el.value.replace(/\D/g, ""))
-    .join("");
-}
-
-function clearProfileOtpBoxes() {
-  document.querySelectorAll("#profile-email-otp-grid .profile-otp-box").forEach((el) => {
-    el.value = "";
-    el.classList.remove("is-filled");
-  });
-}
-
-function resetProfileEmailOtpStep(options) {
-  const opts = options || {};
-  stopProfileOtpResendTimer();
-  profileEmailOtpPending = "";
-  clearProfileOtpBoxes();
-
-  const otpStep = document.getElementById("profile-email-otp-step");
-  const editActions = document.getElementById("profile-edit-actions");
-  const emailField = document.getElementById("profile-field-email");
-  const editEmailBtn = document.getElementById("profile-email-edit-btn");
-  const targetEl = document.getElementById("profile-email-otp-target");
-
-  if (otpStep) otpStep.classList.add("hidden");
-  if (editActions) editActions.classList.remove("hidden");
-  if (editEmailBtn) editEmailBtn.classList.add("hidden");
-  if (targetEl) targetEl.textContent = "";
-  if (emailField) {
-    emailField.readOnly = false;
-    emailField.classList.remove("opacity-75");
-    if (opts.focusEmail) {
-      try {
-        emailField.focus();
-        emailField.select();
-      } catch (_) {}
-    }
-  }
-}
-
-function enterProfileEmailOtpStep(newEmail, resendSec) {
-  profileEmailOtpPending = String(newEmail || "").trim().toLowerCase();
-  const otpStep = document.getElementById("profile-email-otp-step");
-  const editActions = document.getElementById("profile-edit-actions");
-  const emailField = document.getElementById("profile-field-email");
-  const editEmailBtn = document.getElementById("profile-email-edit-btn");
-  const targetEl = document.getElementById("profile-email-otp-target");
-
-  clearProfileOtpBoxes();
-  if (targetEl) targetEl.textContent = profileEmailOtpPending;
-  if (emailField) {
-    emailField.readOnly = true;
-    emailField.classList.add("opacity-75");
-  }
-  if (editEmailBtn) editEmailBtn.classList.remove("hidden");
-  if (editActions) editActions.classList.add("hidden");
-  if (otpStep) otpStep.classList.remove("hidden");
-
-  startProfileOtpResendTimer(resendSec > 0 ? resendSec : 30);
-  if (profileOtpBoxes[0]) {
-    try {
-      profileOtpBoxes[0].focus();
-    } catch (_) {}
-  }
-}
-
-async function requestProfileEmailChangeOtp(newEmail, newName, isResend) {
-  if (!session) return;
+async function requestProfileEmailChangeLink(newEmail) {
+  if (!session) return false;
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
-    notify("error", "Offline", "Connect to the internet to verify your new email with an OTP.");
-    return;
-  }
-
-  const saveBtn = document.getElementById("profile-edit-save-btn");
-  const resendBtn = document.getElementById("profile-email-resend-btn");
-  if (!isResend && saveBtn) {
-    saveBtn.disabled = true;
-    saveBtn.textContent = "Sending OTP...";
-  }
-  if (isResend && resendBtn) {
-    resendBtn.disabled = true;
-    resendBtn.textContent = "Sending...";
+    notify("error", "Offline", "Connect to the internet to change your email address.");
+    return false;
   }
 
   try {
-    const res = await apiPost({
-      action: "send_profile_email_otp",
-      userId: session.userId,
-      sessionToken: session.sessionToken,
-      newEmail,
-      fullName: newName,
-      isResend: isResend ? "true" : "false"
-    });
+    const backend =
+      window.NoteVaultBackend && typeof window.NoteVaultBackend.requestProfileEmailChange === "function"
+        ? window.NoteVaultBackend
+        : await ensureFirebaseBackend();
+    const res = await backend.requestProfileEmailChange(newEmail);
     if (res && res.success) {
-      const resendSec = Number(res.resendAfterSec) > 0 ? Number(res.resendAfterSec) : 30;
-      enterProfileEmailOtpStep(newEmail, resendSec);
-      notify("success", "6-Digit OTP Sent", res.message || "Enter the 6-digit OTP sent to " + newEmail + ".");
-    } else if (res && (res.code === "UNSUPPORTED_ACTION" || /unsupported post action|temporarily unavailable/i.test(String(res.message || "")))) {
-      notify("error", "OTP Service Unavailable", "Please redeploy the updated Google Apps Script backend to verify email changes.");
-    } else {
-      notify("error", "Could Not Send OTP", (res && res.message) || "Unable to send OTP to this email address.");
+      const notice = document.getElementById("profile-email-link-notice");
+      const target = document.getElementById("profile-email-link-target");
+      if (target) target.textContent = newEmail;
+      if (notice) notice.classList.remove("hidden");
+      notify(
+        "success",
+        "Confirmation Link Sent",
+        res.message || `Confirmation link sent to ${newEmail}. Check your inbox and spam folder.`
+      );
+      return true;
     }
+    notify("error", "Could Not Update Email", (res && res.message) || "Unable to send email confirmation link right now.");
+    return false;
   } catch (err) {
-    notify("error", "Network Error", "Unable to send 6-digit OTP right now. Please try again.");
-  } finally {
-    if (!isResend && saveBtn) {
-      saveBtn.disabled = false;
-      saveBtn.textContent = "Save Profile";
-    }
-    if (isResend && resendBtn) {
-      resendBtn.disabled = false;
-      resendBtn.textContent = "Resend OTP";
-    }
+    notify("error", "Network Error", "Unable to send confirmation link right now. Please try again.");
+    return false;
   }
 }
-
-document.getElementById("profile-email-edit-btn").addEventListener("click", () => {
-  resetProfileEmailOtpStep({ focusEmail: true });
-});
-
-document.getElementById("profile-email-otp-cancel-btn").addEventListener("click", () => {
-  resetProfileEmailOtpStep({ focusEmail: true });
-});
-
-document.getElementById("profile-email-resend-btn").addEventListener("click", async () => {
-  if (!session || !profileEmailOtpPending) return;
-  const newName = document.getElementById("profile-field-name").value.trim();
-  await requestProfileEmailChangeOtp(profileEmailOtpPending, newName, true);
-});
-
-document.getElementById("profile-verify-otp-save-btn").addEventListener("click", async () => {
-  if (!session) return;
-  const verifyBtn = document.getElementById("profile-verify-otp-save-btn");
-  const newName = document.getElementById("profile-field-name").value.trim();
-  const emailField = document.getElementById("profile-field-email");
-  const targetEmail = (profileEmailOtpPending || (emailField ? emailField.value : "")).trim().toLowerCase();
-  const phoneField = document.getElementById("profile-field-phone");
-  const rawPhoneVal = phoneField ? phoneField.value : "";
-  const phoneCheck =
-    window.SheetKeepUtils && typeof window.SheetKeepUtils.normalizeIndianMobileForSave === "function"
-      ? window.SheetKeepUtils.normalizeIndianMobileForSave(rawPhoneVal)
-      : (() => {
-          const digits = formatProfilePhoneValue(rawPhoneVal).slice(4).replace(/\D+/g, "");
-          if (!digits) return { valid: true, value: "", digits: "" };
-          if (digits.length !== 10) return { valid: false, value: "+91 " + digits, digits };
-          return { valid: true, value: "+91 " + digits, digits };
-        })();
-
-  if (newName.length < 2) {
-    notify("error", "Invalid Name", "Full name must be at least 2 characters.");
-    return;
-  }
-  if (!phoneCheck.valid) {
-    notify("error", "Invalid Mobile Number", "Please enter a 10-digit mobile number after +91 or leave it blank.");
-    return;
-  }
-
-  const otp = getProfileOtpBoxValues();
-  const isOtpValidFormat =
-    window.SheetKeepUtils && typeof window.SheetKeepUtils.isCompleteSixDigitOtp === "function"
-      ? window.SheetKeepUtils.isCompleteSixDigitOtp(otp)
-      : /^\d{6}$/.test(otp);
-  if (!isOtpValidFormat) {
-    const firstEmpty = profileOtpBoxes.find((b) => !b.value.replace(/\D/g, "")) || profileOtpBoxes[0];
-    if (firstEmpty) firstEmpty.focus();
-    notify("error", "Enter 6-Digit OTP", "Please enter all 6 digits of the OTP sent to your new email.");
-    return;
-  }
-
-  if (verifyBtn) {
-    verifyBtn.disabled = true;
-    verifyBtn.textContent = "Verifying...";
-  }
-
-  try {
-    const res = await apiPost({
-      action: "verify_profile_email_otp",
-      userId: session.userId,
-      sessionToken: session.sessionToken,
-      newEmail: targetEmail,
-      fullName: newName,
-      otp
-    });
-
-    if (res && res.success) {
-      const finalName = (res.data && res.data.fullName) ? String(res.data.fullName).trim() : newName;
-      const finalEmail = (res.data && res.data.email) ? String(res.data.email).trim().toLowerCase() : targetEmail;
-      const prevPrefs = loadProfilePrefs(session.userId);
-      saveProfilePrefs(session.userId, Object.assign({}, prevPrefs, { fullName: finalName, phone: phoneCheck.value }));
-      session.fullName = finalName;
-      session.email = finalEmail;
-      persistLocalSession(Object.assign({}, session, { theme: currentTheme }));
-      persistSessionCookie(Object.assign({}, session, { theme: currentTheme }));
-      resetProfileEmailOtpStep();
-      syncProfileIdentityUI();
-      setProfileEditMode(false);
-      notify("success", "Profile Updated", res.message || "Email verified and profile updated!");
-    } else {
-      notify("error", "OTP Verification Failed", (res && res.message) || "Invalid or expired OTP.");
-      if (res && (res.code === "OTP_LOCKED" || res.code === "EMAIL_EXISTS")) {
-        resetProfileEmailOtpStep({ focusEmail: true });
-      } else {
-        clearProfileOtpBoxes();
-        if (profileOtpBoxes[0]) profileOtpBoxes[0].focus();
-      }
-    }
-  } catch (err) {
-    notify("error", "Verification Error", "Unable to verify OTP right now. Please try again.");
-  } finally {
-    if (verifyBtn) {
-      verifyBtn.disabled = false;
-      verifyBtn.textContent = "Verify OTP & Save Profile";
-    }
-  }
-});
 
 document.getElementById("profile-edit-save-btn").addEventListener("click", async () => {
   if (!session) return;
@@ -11203,9 +10233,7 @@ document.getElementById("profile-edit-save-btn").addEventListener("click", async
     notify("error", "Email Address Required", "Email Address is required and must be at least 3 characters.");
     return;
   }
-  if (emailField) {
-    emailField.removeAttribute("aria-invalid");
-  }
+  if (emailField) emailField.removeAttribute("aria-invalid");
   if (!phoneCheck.valid) {
     if (phoneField) {
       phoneField.setAttribute("aria-invalid", "true");
@@ -11214,18 +10242,12 @@ document.getElementById("profile-edit-save-btn").addEventListener("click", async
     notify("error", "Invalid Mobile Number", "Please enter a 10-digit mobile number after +91 or leave it blank.");
     return;
   }
-  if (phoneField) {
-    phoneField.removeAttribute("aria-invalid");
-  }
+  if (phoneField) phoneField.removeAttribute("aria-invalid");
 
   const oldName = String(session.fullName || "").trim();
   const oldEmail = String(session.email || "").trim().toLowerCase();
-  const emailChanged =
-    window.SheetKeepUtils && typeof window.SheetKeepUtils.shouldRequireProfileEmailOtp === "function"
-      ? window.SheetKeepUtils.shouldRequireProfileEmailOtp(oldEmail, newEmail)
-      : newEmail !== oldEmail;
+  const emailChanged = newEmail !== oldEmail;
 
-  // When changing email, require 6-digit OTP verification sent to the new email address
   if (emailChanged) {
     const validEmailFmt =
       window.SheetKeepUtils && typeof window.SheetKeepUtils.isValidEmailAddress === "function"
@@ -11236,14 +10258,42 @@ document.getElementById("profile-edit-save-btn").addEventListener("click", async
         emailField.setAttribute("aria-invalid", "true");
         emailField.focus();
       }
-      notify("error", "Invalid Email Address", "Please enter a valid email address to verify via 6-digit OTP.");
+      notify("error", "Invalid Email Address", "Please enter a valid email address.");
       return;
     }
-    await requestProfileEmailChangeOtp(newEmail, newName, false);
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = "Sending Link...";
+    }
+    try {
+      const sent = await requestProfileEmailChangeLink(newEmail);
+      if (sent && newName !== oldName) {
+        const nameRes = await apiPost({
+          action: "update_profile",
+          userId: session.userId,
+          sessionToken: session.sessionToken,
+          fullName: newName,
+          email: oldEmail
+        });
+        if (nameRes && nameRes.success) {
+          session.fullName = (nameRes.data && nameRes.data.fullName) ? String(nameRes.data.fullName).trim() : newName;
+          const prevPrefs = loadProfilePrefs(session.userId);
+          saveProfilePrefs(session.userId, Object.assign({}, prevPrefs, { fullName: session.fullName, phone: newPhone }));
+          persistLocalSession(Object.assign({}, session, { theme: currentTheme }));
+          persistSessionCookie(Object.assign({}, session, { theme: currentTheme }));
+          syncProfileIdentityUI();
+        }
+      }
+    } finally {
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = "Save Profile";
+      }
+    }
     return;
   }
 
-  // Name / Mobile Number only change -> save directly with NO OTP
+  // Name / Mobile Number only change -> save directly
   let finalName = newName;
   const finalEmail = oldEmail || newEmail;
   const needsServerNameSync = newName !== oldName || Boolean(session._profileNameUnsynced);
@@ -11273,11 +10323,7 @@ document.getElementById("profile-edit-save-btn").addEventListener("click", async
         if (res.data && res.data.fullName) finalName = String(res.data.fullName).trim();
         delete session._profileNameUnsynced;
       } else {
-        const msg =
-          res && (res.code === "UNSUPPORTED_ACTION" || /unsupported post action|temporarily unavailable/i.test(String(res.message || "")))
-            ? "Please redeploy the updated Google Apps Script backend to sync profile updates."
-            : ((res && res.message) || "Could not update your name right now. Please try again.");
-        notify("error", "Update Failed", msg);
+        notify("error", "Update Failed", (res && res.message) || "Could not update your name right now. Please try again.");
         return;
       }
     } catch (_) {

@@ -1,14 +1,11 @@
 /**
- * NoteVault Firebase & Google Apps Script Configuration
+ * NoteVault Firebase Configuration
  * -------------------------------------------------------------------------
  * Replace the `FIREBASE_CONFIG` placeholders with your own Firebase project
  * credentials if deploying to a different Firebase project.
  */
 
 export const FIREBASE_SDK_VERSION = "13.5.1";
-
-export const GAS_ACTION_URL =
-  "https://script.google.com/macros/s/AKfycbzLYgPe-NrhQzLQZQcSdoisHYhmVKQIiO6yLhX2UUJx-G-nEqxYLCxw1Afvu3ETbFL1/exec";
 
 export const DRIVE_FOLDER_ID = "1xcUgdz01v8DIcY06N9hNgMhEEb4jte_H";
 

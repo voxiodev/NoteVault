@@ -1,13 +1,16 @@
 /**
- * NoteVault Firebase Firestore Browser Adapter (Modular SDK v13.5.1)
+ * NoteVault Firebase Adapter (Modular SDK v13.5.1)
  * -------------------------------------------------------------------------
- * Connects NoteVault frontend directly to Firebase Firestore for ALL data:
- * users, logins, active sessions, OTP verifications, profiles, notes,
- * reminders/OneSignal subscription IDs, and note sharing.
- *
- * Calls Google Apps Script ONLY for:
- *   - action === "sendOTP"
- *   - action === "uploadPhoto"
+ * Connects NoteVault frontend directly to Firebase Firestore for ALL data
+ * (users, sessions, profiles, notes, reminders/OneSignal subscription IDs,
+ * and note sharing) and Firebase Authentication for:
+ *   - Email/Password Sign Up + sendEmailVerification
+ *   - Email/Password Sign In (with legacy migrated Firestore fallback)
+ *   - Google Sign-In popup (GoogleAuthProvider + signInWithPopup)
+ *   - Forgot Password link (sendPasswordResetEmail)
+ *   - Change Email link (verifyBeforeUpdateEmail)
+ *   - Delete Account re-authentication (reauthenticateWithCredential /
+ *     reauthenticateWithPopup) + deleteUser
  */
 
 import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
@@ -27,11 +30,26 @@ import {
 import {
   getAuth,
   GoogleAuthProvider,
-  signInWithPopup
+  EmailAuthProvider,
+  signInWithPopup,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  verifyBeforeUpdateEmail,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
+  deleteUser,
+  updateProfile,
+  signOut
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 
-import { FIREBASE_CONFIG, GAS_ACTION_URL } from "./firebase-config.js?v=154";
-import { createFirestoreBackend, mapGoogleAuthErrorMessage } from "./firebase-backend-core.js?v=154";
+import { FIREBASE_CONFIG } from "./firebase-config.js?v=156";
+import {
+  createFirestoreBackend,
+  mapFirebaseAuthErrorMessage,
+  mapGoogleAuthErrorMessage
+} from "./firebase-backend-core.js?v=156";
 
 const OperationType = {
   CREATE: "create",
@@ -150,64 +168,400 @@ const firestoreOps = {
   }
 };
 
-async function callGas(payload) {
-  const bodyObj = payload && typeof payload === "object" ? payload : {};
-  const action = String(bodyObj.action || "").trim();
-  if (action !== "sendOTP" && action !== "uploadPhoto") {
-    return {
-      success: false,
-      code: "UNSUPPORTED_GAS_ACTION",
-      message: "GAS relay supports only sendOTP and uploadPhoto."
-    };
-  }
-
-  try {
-    const res = await fetch(GAS_ACTION_URL, {
-      method: "POST",
-      mode: "cors",
-      credentials: "omit",
-      redirect: "follow",
-      cache: "no-store",
-      headers: {
-        "Content-Type": "text/plain;charset=utf-8"
-      },
-      body: JSON.stringify(bodyObj)
-    });
-
-    if (!res.ok) {
-      return {
-        success: false,
-        code: "GAS_HTTP_ERROR",
-        message: "Email/photo service returned an error (" + res.status + ")."
-      };
-    }
-
-    const text = await res.text();
-    try {
-      return JSON.parse(text);
-    } catch (_err) {
-      return {
-        success: false,
-        code: "INVALID_GAS_RESPONSE",
-        message: "Unexpected response from email/photo service."
-      };
-    }
-  } catch (_err) {
-    return {
-      success: false,
-      code: "GAS_NETWORK_ERROR",
-      message: "Unable to reach the email/photo service right now."
-    };
-  }
-}
-
 const backend = createFirestoreBackend({
-  firestoreOps,
-  callGas
+  firestoreOps
 });
 
 // Quiet connection probe on boot (non-blocking)
 testConnection();
+
+async function resolveSubscriptionId(options = {}) {
+  let resolvedSubId = String(options.subscriptionId || options.latestDeviceId || "").trim();
+  if (!resolvedSubId && typeof options.getSubscriptionId === "function") {
+    try {
+      resolvedSubId = String((await options.getSubscriptionId()) || "").trim();
+    } catch (_e) {}
+  }
+  return resolvedSubId;
+}
+
+async function signUpWithEmail(options = {}) {
+  const fullName = String(options.fullName || "").trim();
+  const email = String(options.email || "").trim().toLowerCase();
+  const password = String(options.password || "");
+  const theme = String(options.theme || "").trim().toLowerCase() === "light" ? "light" : "dark";
+
+  if (fullName.length < 2) {
+    return { success: false, code: "INVALID_NAME", message: "Full name must be at least 2 characters." };
+  }
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { success: false, code: "INVALID_EMAIL", message: "Please enter a valid email address." };
+  }
+  if (password.length < 6) {
+    return { success: false, code: "INVALID_PASSWORD", message: "Password must be at least 6 characters." };
+  }
+
+  let credential;
+  try {
+    credential = await createUserWithEmailAndPassword(auth, email, password);
+  } catch (err) {
+    return {
+      success: false,
+      code: (err && err.code) || "AUTH_SIGNUP_ERROR",
+      message: mapFirebaseAuthErrorMessage(err)
+    };
+  }
+
+  const fbUser = credential && credential.user ? credential.user : null;
+  if (!fbUser) {
+    return {
+      success: false,
+      code: "AUTH_SIGNUP_ERROR",
+      message: "Account could not be created. Please try again."
+    };
+  }
+
+  try {
+    await updateProfile(fbUser, { displayName: fullName });
+  } catch (_e) {}
+
+  let verificationSent = false;
+  let verificationError = "";
+  try {
+    await sendEmailVerification(fbUser);
+    verificationSent = true;
+  } catch (err) {
+    verificationError = mapFirebaseAuthErrorMessage(err);
+  }
+
+  const resolvedSubId = await resolveSubscriptionId(options);
+  const syncRes = await backend.handleApiPost({
+    action: "firebase_register",
+    email,
+    fullName,
+    firebaseUid: String(fbUser.uid || "").trim(),
+    emailVerified: !!fbUser.emailVerified,
+    theme,
+    last_device_id: resolvedSubId,
+    latestDeviceId: resolvedSubId,
+    subscriptionId: resolvedSubId
+  });
+
+  if (!syncRes || !syncRes.success) {
+    return syncRes || {
+      success: false,
+      code: "PROFILE_SYNC_FAILED",
+      message: "Account created, but profile setup failed. Please sign in again."
+    };
+  }
+
+  return {
+    ...syncRes,
+    verificationSent,
+    verificationError,
+    message: verificationSent
+      ? `Account created! Please check your inbox (and spam folder) at ${email} and click the verification link.`
+      : `Account created, but the verification email could not be sent right now${verificationError ? ": " + verificationError : "."}`
+  };
+}
+
+async function resendVerificationEmail() {
+  const user = auth.currentUser;
+  if (!user) {
+    return {
+      success: false,
+      code: "AUTH_REQUIRED",
+      message: "Please sign in first to resend your verification email."
+    };
+  }
+
+  try {
+    await user.reload();
+  } catch (_e) {}
+
+  if (user.emailVerified) {
+    return {
+      success: true,
+      alreadyVerified: true,
+      message: "Your email address is already verified! You can log in now."
+    };
+  }
+
+  try {
+    await sendEmailVerification(user);
+    return {
+      success: true,
+      message: `Verification link resent to ${user.email || "your email"}. Please check your inbox and spam folder.`
+    };
+  } catch (err) {
+    return {
+      success: false,
+      code: (err && err.code) || "VERIFY_SEND_ERROR",
+      message: mapFirebaseAuthErrorMessage(err)
+    };
+  }
+}
+
+async function signInWithEmail(options = {}) {
+  const identifier = String(options.email || options.username || "").trim().toLowerCase();
+  const password = String(options.password || "");
+  const theme = String(options.theme || "").trim().toLowerCase() === "light" ? "light" : "dark";
+  const resolvedSubId = await resolveSubscriptionId(options);
+
+  if (!identifier || !password) {
+    return { success: false, code: "INVALID_CREDENTIALS", message: "Invalid email or password." };
+  }
+
+  // Try Firebase Authentication first when the user enters an email address
+  if (identifier.includes("@")) {
+    try {
+      const credential = await signInWithEmailAndPassword(auth, identifier, password);
+      const fbUser = credential && credential.user ? credential.user : null;
+      if (fbUser) {
+        return backend.handleApiPost({
+          action: "firebase_login",
+          email: String(fbUser.email || identifier).trim().toLowerCase(),
+          fullName: String(fbUser.displayName || "").trim(),
+          firebaseUid: String(fbUser.uid || "").trim(),
+          emailVerified: !!fbUser.emailVerified,
+          theme,
+          last_device_id: resolvedSubId,
+          latestDeviceId: resolvedSubId,
+          subscriptionId: resolvedSubId
+        });
+      }
+    } catch (err) {
+      const code = String((err && err.code) || "").trim().toLowerCase();
+      // Fallback to legacy Firestore password hash check for migrated accounts
+      // that haven't been created in Firebase Authentication yet.
+      if (
+        code !== "auth/user-not-found" &&
+        code !== "auth/invalid-credential" &&
+        code !== "auth/wrong-password"
+      ) {
+        return {
+          success: false,
+          code: (err && err.code) || "AUTH_LOGIN_ERROR",
+          message: mapFirebaseAuthErrorMessage(err)
+        };
+      }
+    }
+  }
+
+  // Legacy Firestore login fallback (preserves migrated v3$/v2$250$ accounts)
+  const legacyRes = await backend.handleApiPost({
+    action: "login",
+    email: identifier,
+    password,
+    last_device_id: resolvedSubId,
+    latestDeviceId: resolvedSubId,
+    subscriptionId: resolvedSubId
+  });
+  return legacyRes;
+}
+
+async function sendPasswordReset(emailInput) {
+  const email = String(emailInput || "").trim().toLowerCase();
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { success: false, code: "INVALID_EMAIL", message: "Please enter a valid email address." };
+  }
+
+  try {
+    await sendPasswordResetEmail(auth, email);
+    return {
+      success: true,
+      email,
+      message: `Password reset link sent to ${email}. Check your inbox and spam folder.`
+    };
+  } catch (err) {
+    return {
+      success: false,
+      code: (err && err.code) || "RESET_SEND_ERROR",
+      message: mapFirebaseAuthErrorMessage(err)
+    };
+  }
+}
+
+async function requestProfileEmailChange(newEmailInput) {
+  const newEmail = String(newEmailInput || "").trim().toLowerCase();
+  if (!newEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) {
+    return { success: false, code: "INVALID_EMAIL", message: "Please enter a valid new email address." };
+  }
+
+  const fbUser = auth.currentUser;
+  if (!fbUser) {
+    return {
+      success: false,
+      code: "REAUTH_REQUIRED",
+      message: "Please sign out and sign in with your email and password (or Google) via Firebase Auth to change your email address."
+    };
+  }
+
+  try {
+    await verifyBeforeUpdateEmail(fbUser, newEmail);
+    return {
+      success: true,
+      newEmail,
+      message: `Confirmation link sent to ${newEmail}. Open it (check inbox/spam) to finalize your email change.`
+    };
+  } catch (err) {
+    return {
+      success: false,
+      code: (err && err.code) || "EMAIL_CHANGE_ERROR",
+      message: mapFirebaseAuthErrorMessage(err)
+    };
+  }
+}
+
+async function syncVerifiedEmailIfChanged(session) {
+  const fbUser = auth.currentUser;
+  if (!fbUser || !session || !session.userId || !session.sessionToken) {
+    return { success: false, skipped: true };
+  }
+  try {
+    await fbUser.reload();
+  } catch (_e) {
+    return { success: false, skipped: true };
+  }
+  const latestEmail = String(fbUser.email || "").trim().toLowerCase();
+  if (!latestEmail) return { success: false, skipped: true };
+
+  if (
+    latestEmail === String(session.email || "").trim().toLowerCase() &&
+    fbUser.emailVerified === !!session.emailVerified
+  ) {
+    return { success: true, unchanged: true, email: latestEmail, emailVerified: !!fbUser.emailVerified };
+  }
+
+  return backend.handleApiPost({
+    action: "sync_verified_email",
+    userId: session.userId,
+    sessionToken: session.sessionToken,
+    newEmail: latestEmail,
+    emailVerified: !!fbUser.emailVerified
+  });
+}
+
+function getCurrentAuthProviderInfo() {
+  const fbUser = auth.currentUser;
+  if (!fbUser) {
+    return {
+      hasFirebaseUser: false,
+      isGoogle: false,
+      hasPassword: false,
+      email: "",
+      emailVerified: false,
+      providerIds: []
+    };
+  }
+  const providerIds = Array.isArray(fbUser.providerData)
+    ? fbUser.providerData.map((p) => String((p && p.providerId) || "")).filter(Boolean)
+    : [];
+  const isGoogle = providerIds.includes("google.com");
+  const hasPassword = providerIds.includes("password");
+  return {
+    hasFirebaseUser: true,
+    isGoogle,
+    hasPassword,
+    email: String(fbUser.email || "").trim().toLowerCase(),
+    emailVerified: !!fbUser.emailVerified,
+    providerIds
+  };
+}
+
+async function reauthenticateAndDeleteAccount(options = {}) {
+  const userId = String(options.userId || "").trim();
+  const sessionToken = String(options.sessionToken || "").trim();
+  const email = String(options.email || "").trim().toLowerCase();
+  const password = String(options.password || "");
+  const method = String(options.method || "").trim().toLowerCase();
+
+  if (!userId || !sessionToken) {
+    return { success: false, code: "UNAUTHORIZED", message: "Session expired. Please sign in again." };
+  }
+
+  const fbUser = auth.currentUser;
+  if (fbUser) {
+    const info = getCurrentAuthProviderInfo();
+    const useGoogle = method === "google" || (info.isGoogle && !info.hasPassword);
+
+    try {
+      if (useGoogle) {
+        await reauthenticateWithPopup(fbUser, googleProvider);
+      } else {
+        const targetEmail = info.email || email;
+        if (!targetEmail || !password) {
+          return {
+            success: false,
+            code: "INVALID_CREDENTIALS",
+            message: "Please enter your current password to confirm account deletion."
+          };
+        }
+        const credential = EmailAuthProvider.credential(targetEmail, password);
+        await reauthenticateWithCredential(fbUser, credential);
+      }
+    } catch (err) {
+      return {
+        success: false,
+        code: (err && err.code) || "REAUTH_FAILED",
+        message: mapFirebaseAuthErrorMessage(err)
+      };
+    }
+
+    // Delete Firestore user data while session token is valid
+    const dbDeleteRes = await backend.handleApiPost({
+      action: "delete_account_verified",
+      userId,
+      sessionToken,
+      reauthenticated: true
+    });
+    if (!dbDeleteRes || !dbDeleteRes.success) {
+      return dbDeleteRes || {
+        success: false,
+        code: "DELETE_FAILED",
+        message: "Could not delete your account data. Please try again."
+      };
+    }
+
+    try {
+      await deleteUser(fbUser);
+    } catch (err) {
+      return {
+        success: false,
+        code: (err && err.code) || "AUTH_DELETE_FAILED",
+        message: mapFirebaseAuthErrorMessage(err)
+      };
+    }
+
+    return {
+      success: true,
+      message: "Your account and notes have been permanently deleted."
+    };
+  }
+
+  // Legacy Firestore-only account (no Firebase Auth user exists yet)
+  if (!email || !password) {
+    return {
+      success: false,
+      code: "INVALID_CREDENTIALS",
+      message: "Please confirm your email/username and current password."
+    };
+  }
+
+  return backend.handleApiPost({
+    action: "delete_account",
+    userId,
+    sessionToken,
+    email,
+    password
+  });
+}
+
+async function signOutFirebaseAuth() {
+  try {
+    await signOut(auth);
+  } catch (_e) {}
+}
 
 async function signInWithGooglePopup(options = {}) {
   let credential;
@@ -217,7 +571,7 @@ async function signInWithGooglePopup(options = {}) {
     return {
       success: false,
       code: (err && err.code) || "GOOGLE_AUTH_ERROR",
-      message: mapGoogleAuthErrorMessage(err)
+      message: mapFirebaseAuthErrorMessage(err)
     };
   }
 
@@ -231,13 +585,7 @@ async function signInWithGooglePopup(options = {}) {
     };
   }
 
-  let resolvedSubId = String(options.subscriptionId || options.latestDeviceId || "").trim();
-  if (!resolvedSubId && typeof options.getSubscriptionId === "function") {
-    try {
-      resolvedSubId = String((await options.getSubscriptionId()) || "").trim();
-    } catch (_e) {}
-  }
-
+  const resolvedSubId = await resolveSubscriptionId(options);
   const theme = String(options.theme || "").trim().toLowerCase() === "light" ? "light" : "dark";
   return backend.handleApiPost({
     action: "google_login",
@@ -258,12 +606,21 @@ const NoteVaultBackend = {
   db,
   auth,
   firebaseConfig: FIREBASE_CONFIG,
-  gasActionUrl: GAS_ACTION_URL,
   testConnection,
   getFirestoreDb: () => db,
   handleApiGet: backend.handleApiGet,
   handleApiPost: backend.handleApiPost,
+  signUpWithEmail,
+  resendVerificationEmail,
+  signInWithEmail,
+  sendPasswordReset,
+  requestProfileEmailChange,
+  syncVerifiedEmailIfChanged,
+  getCurrentAuthProviderInfo,
+  reauthenticateAndDeleteAccount,
+  signOutFirebaseAuth,
   signInWithGooglePopup,
+  mapFirebaseAuthErrorMessage,
   mapGoogleAuthErrorMessage
 };
 
@@ -275,4 +632,22 @@ if (typeof window !== "undefined") {
 }
 
 export default NoteVaultBackend;
-export { NoteVaultBackend, firebaseApp, db, auth, testConnection, signInWithGooglePopup, mapGoogleAuthErrorMessage };
+export {
+  NoteVaultBackend,
+  firebaseApp,
+  db,
+  auth,
+  testConnection,
+  signUpWithEmail,
+  resendVerificationEmail,
+  signInWithEmail,
+  sendPasswordReset,
+  requestProfileEmailChange,
+  syncVerifiedEmailIfChanged,
+  getCurrentAuthProviderInfo,
+  reauthenticateAndDeleteAccount,
+  signOutFirebaseAuth,
+  signInWithGooglePopup,
+  mapFirebaseAuthErrorMessage,
+  mapGoogleAuthErrorMessage
+};

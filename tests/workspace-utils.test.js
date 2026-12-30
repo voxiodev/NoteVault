@@ -24,9 +24,6 @@ const {
   noteMatchesSelectedTags,
   formatSelectedTagsSummary,
   evaluatePasswordStrength,
-  buildGasGetOptions,
-  buildGasPostOptions,
-  buildGasFormPostOptions,
   reconcileOptimisticNote,
   mergeNotesWithUnsynced,
   normalizeReminderAt,
@@ -252,31 +249,6 @@ test("resolveAppBaseUrl handles root hosts and GitHub Pages subdirectories", () 
     resolveAppBaseUrl({ origin: "https://alice.github.io", pathname: "/sheetkeep/share/abc1234567890" }),
     "https://alice.github.io/sheetkeep/"
   );
-});
-
-test("buildGasGetOptions and buildGasPostOptions configure CORS-safe headers without preflight", () => {
-  const getOpts = buildGasGetOptions();
-  assert.equal(getOpts.method, "GET");
-  assert.equal(getOpts.mode, "cors");
-  assert.equal(getOpts.credentials, "omit");
-  assert.equal(getOpts.redirect, "follow");
-  assert.equal(getOpts.cache, "no-store");
-
-  const postOpts = buildGasPostOptions({ action: "login", email: "a@b.com" });
-  assert.equal(postOpts.method, "POST");
-  assert.equal(postOpts.mode, "cors");
-  assert.equal(postOpts.credentials, "omit");
-  assert.equal(postOpts.redirect, "follow");
-  assert.equal(postOpts.cache, "no-store");
-  assert.equal(postOpts.headers["Content-Type"], "text/plain;charset=utf-8");
-  assert.deepEqual(JSON.parse(postOpts.body), { action: "login", email: "a@b.com" });
-
-  const formOpts = buildGasFormPostOptions({ action: "login", email: "a@b.com" });
-  assert.equal(formOpts.headers["Content-Type"], "application/x-www-form-urlencoded;charset=UTF-8");
-  assert.equal(formOpts.redirect, "follow");
-  assert.equal(formOpts.mode, "cors");
-  assert.equal(formOpts.credentials, "omit");
-  assert.ok(formOpts.body.includes("action=login"));
 });
 
 test("reconcileOptimisticNote swaps TEMP_ ID with server Note_ID while preserving concurrent local edits and pins", () => {

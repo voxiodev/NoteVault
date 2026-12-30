@@ -22,16 +22,6 @@ service cloud.firestore {
         && (!('latestDeviceId' in data) || isOptionalString(data.latestDeviceId, 180));
     }
 
-    function isValidOtpDoc(data) {
-      return data.keys().hasAll(['purpose', 'email', 'expiresAtMs', 'attempts'])
-        && data.purpose in ['signup', 'forgot_password', 'profile_email', 'delete_account']
-        && isNonEmptyString(data.email, 160)
-        && data.expiresAtMs is number
-        && data.attempts is number
-        && data.attempts >= 0
-        && data.attempts <= 10;
-    }
-
     function isValidNoteDoc(data) {
       return data.keys().hasAll(['Note_ID', 'User_ID', 'Status'])
         && isNonEmptyString(data.Note_ID, 128)
@@ -62,12 +52,6 @@ service cloud.firestore {
       allow read: if true;
       allow create, update: if isValidUserDoc(request.resource.data)
         && request.resource.data.userId == userId;
-      allow delete: if true;
-    }
-
-    match /otp_verifications/{otpId} {
-      allow read: if true;
-      allow create, update: if isValidOtpDoc(request.resource.data);
       allow delete: if true;
     }
 

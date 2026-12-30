@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v155";
+const CACHE_VERSION = "v156";
 const SHELL_CACHE = `sheetkeep-shell-${CACHE_VERSION}`;
 const STATIC_CACHE = `sheetkeep-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `sheetkeep-runtime-${CACHE_VERSION}`;
@@ -7,18 +7,18 @@ const ACTIVE_CACHES = [SHELL_CACHE, STATIC_CACHE, RUNTIME_CACHE];
 const RELATIVE_SHELL_ASSETS = [
   "./",
   "./index.html",
-  "./manifest.json?v=155",
-  "./css/tailwind.css?v=155",
-  "./css/style.css?v=155",
-  "./js/auth-session.js?v=155",
-  "./js/pwa.js?v=155",
-  "./js/workspace-utils.js?v=155",
-  "./js/note-backgrounds.js?v=155",
-  "./js/firebase-config.js?v=155",
-  "./js/firebase-backend-core.js?v=155",
-  "./js/firebase-store.js?v=155",
-  "./js/drive-upload.js?v=155",
-  "./js/script.js?v=155",
+  "./manifest.json?v=156",
+  "./css/tailwind.css?v=156",
+  "./css/style.css?v=156",
+  "./js/auth-session.js?v=156",
+  "./js/pwa.js?v=156",
+  "./js/workspace-utils.js?v=156",
+  "./js/note-backgrounds.js?v=156",
+  "./js/firebase-config.js?v=156",
+  "./js/firebase-backend-core.js?v=156",
+  "./js/firebase-store.js?v=156",
+  "./js/drive-upload.js?v=156",
+  "./js/script.js?v=156",
   "./apple-touch-icon.png",
   "./icons/notevault-icon.svg",
   "./icons/icon-192.png",
@@ -36,10 +36,8 @@ const EXTERNAL_STATIC_HOSTS = new Set([
   "cdn.jsdelivr.net"
 ]);
 
-// Let the browser handle Google Apps Script, Firebase Firestore, Firebase Auth, Google Drive, and OneSignal natively without SW interference
+// Let the browser handle Firebase Firestore, Firebase Auth, Google Drive, and OneSignal natively without SW interference
 const BYPASS_HOSTS = new Set([
-  "script.google.com",
-  "script.googleusercontent.com",
   "firestore.googleapis.com",
   "firebase.googleapis.com",
   "firebaseinstallations.googleapis.com",
@@ -238,7 +236,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.protocol !== "http:" && url.protocol !== "https:") return;
 
-  // Never intercept Google Apps Script requests — avoids SW CORS/302 redirect issues across devices
+  // Never intercept bypassed external hosts (Firebase, OneSignal, etc.)
   if (BYPASS_HOSTS.has(url.hostname)) return;
 
   // 1. Network-First for HTML documents
@@ -252,7 +250,7 @@ self.addEventListener("fetch", (event) => {
   // 2. Network-First for manifest.json so PWA name and icons stay fresh
   if (url.origin === self.location.origin && url.pathname.endsWith("/manifest.json")) {
     event.respondWith(
-      networkFirst(request, SHELL_CACHE, resolveScopeAsset("./manifest.json?v=155"), true)
+      networkFirst(request, SHELL_CACHE, resolveScopeAsset("./manifest.json?v=156"), true)
     );
     return;
   }

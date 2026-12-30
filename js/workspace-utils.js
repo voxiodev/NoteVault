@@ -193,46 +193,6 @@
     return loc.origin + pathname;
   }
 
-  function buildGasGetOptions() {
-    return {
-      method: "GET",
-      mode: "cors",
-      credentials: "omit",
-      redirect: "follow",
-      cache: "no-store"
-    };
-  }
-
-  function buildGasPostOptions(params) {
-    const payload = params && typeof params === "object" ? params : {};
-    return {
-      method: "POST",
-      mode: "cors",
-      credentials: "omit",
-      redirect: "follow",
-      cache: "no-store",
-      headers: {
-        "Content-Type": "text/plain;charset=utf-8"
-      },
-      body: JSON.stringify(payload)
-    };
-  }
-
-  function buildGasFormPostOptions(params) {
-    const payload = params && typeof params === "object" ? params : {};
-    return {
-      method: "POST",
-      mode: "cors",
-      credentials: "omit",
-      redirect: "follow",
-      cache: "no-store",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8"
-      },
-      body: new URLSearchParams(payload).toString()
-    };
-  }
-
   function reconcileOptimisticNote(notesList, tempId, serverNote) {
     const list = Array.isArray(notesList) ? notesList.slice() : [];
     if (!tempId || !serverNote || !serverNote.Note_ID) return { notes: list, localEdited: false, localTrashed: false, localArchived: false, localPinnedChanged: false };
@@ -1738,9 +1698,6 @@
     noteMatchesSelectedTags: noteMatchesSelectedTags,
     formatSelectedTagsSummary: formatSelectedTagsSummary,
     evaluatePasswordStrength: evaluatePasswordStrength,
-    buildGasGetOptions: buildGasGetOptions,
-    buildGasPostOptions: buildGasPostOptions,
-    buildGasFormPostOptions: buildGasFormPostOptions,
     reconcileOptimisticNote: reconcileOptimisticNote,
     mergeNotesWithUnsynced: mergeNotesWithUnsynced,
     applyTextFormat: applyTextFormat,

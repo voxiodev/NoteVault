@@ -21,27 +21,6 @@
       },
       "required": ["userId", "fullName", "email", "username", "passwordHash"]
     },
-    "OtpVerification": {
-      "title": "OtpVerification",
-      "description": "Short-lived 5-minute OTP verification record (salted SHA-256 hash, retry counter, cooldown).",
-      "type": "object",
-      "properties": {
-        "purpose": { "type": "string", "enum": ["signup", "forgot_password", "profile_email", "delete_account"] },
-        "email": { "type": "string", "format": "email" },
-        "userId": { "type": "string" },
-        "fullName": { "type": "string" },
-        "pendingPasswordHash": { "type": "string" },
-        "theme": { "type": "string" },
-        "otpHash": { "type": "string" },
-        "attempts": { "type": "number" },
-        "expiresAtMs": { "type": "number" },
-        "resendAvailableAtMs": { "type": "number" },
-        "resetToken": { "type": "string" },
-        "resetExpiresAtMs": { "type": "number" },
-        "updatedAtMs": { "type": "number" }
-      },
-      "required": ["purpose", "email", "expiresAtMs", "attempts"]
-    },
     "Note": {
       "title": "Note",
       "description": "User note document with color, background, pin state, IST reminder metadata, OneSignal subscription ID, and attachment metadata.",
@@ -95,10 +74,6 @@
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/User" },
       "description": "Registered NoteVault users keyed by userId"
-    },
-    "/otp_verifications/{otpId}": {
-      "schema": { "$ref": "#/entities/OtpVerification" },
-      "description": "Temporary hashed OTP verification records"
     },
     "/notes/{noteId}": {
       "schema": { "$ref": "#/entities/Note" },

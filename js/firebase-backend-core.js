@@ -1,17 +1,13 @@
 /**
- * NoteVault Firestore Backend Core (Modular, Testable, Zero Google Sheets)
+ * NoteVault Firestore Backend Core (Modular, Testable)
  * -------------------------------------------------------------------------
- * Stores ALL user accounts, sessions, OTP verification records, notes,
- * reminders/OneSignal subscription IDs, and shares in Firebase Firestore.
- * Uses Google Apps Script ONLY for:
- *   1) action === "sendOTP"
- *   2) action === "uploadPhoto"
+ * Stores ALL user accounts, sessions, notes, reminders/OneSignal
+ * subscription IDs, and shares in Firebase Firestore.
+ * Authentication, email verification, password reset, email change links,
+ * and re-authentication for account deletion use Firebase Authentication.
  */
 
 export const TRASH_RETENTION_DAYS = 7;
-export const OTP_EXPIRY_MS = 5 * 60 * 1000;
-export const OTP_RESEND_COOLDOWN_MS = 30 * 1000;
-export const MAX_OTP_ATTEMPTS = 5;
 export const MAX_LOGIN_FAILURES = 5;
 export const LOGIN_LOCK_MS = 15 * 60 * 1000;
 
@@ -69,12 +65,6 @@ function randomHex(byteLength = 16) {
   const buf = new Uint8Array(byteLength);
   getWebCrypto().getRandomValues(buf);
   return bytesToHex(buf);
-}
-
-function generateNumericOtp() {
-  const buf = new Uint32Array(1);
-  getWebCrypto().getRandomValues(buf);
-  return String((buf[0] % 900000) + 100000);
 }
 
 function generateToken(prefix = "tok") {
@@ -187,7 +177,7 @@ async function verifyLegacyV2Rounds(raw, rounds, salt, expectedRaw) {
     if (constantTimeEquals(pbkdf2Actual, expectedHex)) return true;
   } catch (_e) {}
 
-  // 2. Check standard Google Apps Script iterated SHA-256 chains in parallel
+  // 2. Check legacy iterated SHA-256 chains in parallel
   const checks = await Promise.all([
     checkIteratedBytesChain(`${salt}:${raw}`, rounds, expectedHex),
     checkIteratedBytesChain(`${raw}:${salt}`, rounds, expectedHex),
@@ -220,6 +210,9 @@ export async function verifyPassword(password, storedHash) {
   if (stored.startsWith("google_oauth_only$")) {
     return { valid: false, needsUpgrade: false, googleOnly: true };
   }
+  if (stored.startsWith("firebase_auth$")) {
+    return { valid: false, needsUpgrade: false, firebaseManaged: true };
+  }
 
   if (stored.startsWith("v3$")) {
     const parts = stored.split("$");
@@ -249,20 +242,6 @@ export async function verifyPassword(password, storedHash) {
   const legacyHex = await sha256Hex(raw);
   const valid = constantTimeEquals(legacyHex, normalizeExpectedDigestHex(stored));
   return { valid, needsUpgrade: valid };
-}
-
-export async function hashOtp(otp, scope) {
-  const salt = randomHex(12);
-  const digest = await sha256Hex(`${salt}:${scope}:${String(otp || "").trim()}`);
-  return `otp$${salt}$${digest}`;
-}
-
-export async function verifyOtpHash(otp, scope, storedHash) {
-  const parts = String(storedHash || "").split("$");
-  if (parts.length !== 3 || parts[0] !== "otp") return false;
-  const [, salt, expected] = parts;
-  const actual = await sha256Hex(`${salt}:${scope}:${String(otp || "").trim()}`);
-  return constantTimeEquals(actual, expected);
 }
 
 export function formatIST(inputDate) {
@@ -409,7 +388,7 @@ function classifyBackendError(err) {
   };
 }
 
-export function mapGoogleAuthErrorMessage(err) {
+export function mapFirebaseAuthErrorMessage(err) {
   const code = String((err && err.code) || "").trim().toLowerCase();
   if (code === "auth/popup-closed-by-user") {
     return "Google sign-in popup was closed before finishing. Please try again.";
@@ -424,20 +403,51 @@ export function mapGoogleAuthErrorMessage(err) {
     return "This website domain is not authorized in Firebase Authentication. Add it under Authentication -> Settings -> Authorized domains.";
   }
   if (code === "auth/operation-not-allowed") {
-    return "Google Sign-In is not enabled in Firebase Authentication yet. Enable Google under Sign-in method in Firebase Console.";
+    return "This sign-in method is not enabled in Firebase Authentication yet. Enable it under Sign-in method in Firebase Console.";
   }
   if (code === "auth/network-request-failed") {
-    return "Network error during Google Sign-In. Please check your internet connection and try again.";
+    return "Network error while contacting Firebase Authentication. Please check your internet connection and try again.";
   }
   if (code === "auth/account-exists-with-different-credential") {
     return "An account already exists with this email using a different sign-in method.";
   }
+  if (code === "auth/email-already-in-use") {
+    return "Email already registered! Please log in or reset your password.";
+  }
+  if (code === "auth/invalid-email") {
+    return "Please enter a valid email address.";
+  }
+  if (code === "auth/weak-password") {
+    return "Password must be at least 6 characters long.";
+  }
+  if (code === "auth/user-not-found") {
+    return "No account found with this email address.";
+  }
+  if (code === "auth/wrong-password" || code === "auth/invalid-credential") {
+    return "Invalid email or password.";
+  }
+  if (code === "auth/user-disabled") {
+    return "This account has been disabled. Please contact support.";
+  }
+  if (code === "auth/requires-recent-login") {
+    return "For security, please sign in again and retry this action.";
+  }
   if (code === "auth/too-many-requests") {
-    return "Too many sign-in attempts. Please wait a moment and try again.";
+    return "Too many attempts. Please wait a moment and try again.";
+  }
+  if (code === "auth/missing-password") {
+    return "Please enter your current password.";
+  }
+  if (code === "auth/user-mismatch") {
+    return "Please sign in with the same account you are trying to verify.";
   }
   const msg = err && err.message ? String(err.message).trim() : "";
   if (msg && !/firebase:/i.test(msg) && msg.length <= 160) return msg;
-  return "Google Sign-In failed. Please try again.";
+  return "Authentication failed. Please try again.";
+}
+
+export function mapGoogleAuthErrorMessage(err) {
+  return mapFirebaseAuthErrorMessage(err);
 }
 
 function cleanLegacyString(raw) {
@@ -507,9 +517,7 @@ function buildShareNoteSnapshot(sourceNote, fallbackUpdatedAt) {
   };
 }
 
-function encodeDocKey(str) {
-  return encodeURIComponent(String(str || "").trim().toLowerCase()).replace(/%/g, "_");
-}
+
 
 function extractDriveFileId(input) {
   const raw = String(input || "").trim();
@@ -522,25 +530,6 @@ function extractDriveFileId(input) {
   if (queryId && queryId[1]) return queryId[1];
   if (/^[A-Za-z0-9_-]{10,120}$/.test(raw)) return raw;
   return "";
-}
-
-function appendAttachmentToken(existingSerialized, newRecord) {
-  const parts = String(existingSerialized || "")
-    .split("||")
-    .map((s) => s.trim())
-    .filter(Boolean);
-  const recordStr = [
-    newRecord.kind || "image",
-    newRecord.fileId,
-    String(newRecord.mimeType || "image/jpeg").replace(/\|\||::/g, ""),
-    String(newRecord.name || "photo.jpg").replace(/\|\||::/g, "_")
-  ].join("::");
-  const filtered = parts.filter((entry) => {
-    const segs = entry.split("::");
-    return segs[1] !== newRecord.fileId;
-  });
-  filtered.push(recordStr);
-  return filtered.join("||");
 }
 
 function removeAttachmentToken(existingSerialized, fileIdToRemove) {
@@ -676,9 +665,8 @@ function serializeNoteResponse(docId, data) {
   return normalizeNoteData(docId, data);
 }
 
-export function createFirestoreBackend({ firestoreOps, callGas, nowFn = () => Date.now() }) {
+export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() }) {
   if (!firestoreOps) throw new Error("firestoreOps adapter is required.");
-  if (typeof callGas !== "function") throw new Error("callGas transport function is required.");
 
   async function queryUserNotes(userId) {
     const uid = String(userId || "").trim();
@@ -940,14 +928,23 @@ export function createFirestoreBackend({ firestoreOps, callGas, nowFn = () => Da
     }
 
     // -----------------------------------------------------------------------
-    // 1. SIGN UP OTP FLOW
+    // 1. FIREBASE AUTH EMAIL / PASSWORD REGISTRATION & LOGIN SYNC
     // -----------------------------------------------------------------------
-    if (action === "send_signup_otp") {
+    if (action === "firebase_register") {
       const email = sanitizeEmail(params.email);
-      const fullName = String(params.fullName || "").trim().slice(0, 120);
-      const password = String(params.password || "");
+      const rawName = clampString(String(params.fullName || params.displayName || "").trim(), 120);
+      const fallbackName = String(email.split("@")[0] || "User")
+        .replace(/[._-]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 120) || "User";
+      const fullName = rawName.length >= 2 ? rawName : fallbackName;
+      const firebaseUid = clampString(String(params.firebaseUid || params.uid || "").trim(), 128);
+      const emailVerified = parseBool(params.emailVerified);
       const theme = String(params.theme || "").trim().toLowerCase() === "light" ? "light" : "dark";
-      const isResend = parseBool(params.isResend);
+      const subId = getSubscriptionIdFromPayload(params);
+      const now = nowFn();
+      const istNow = formatIST(new Date(now));
 
       if (!isValidEmail(email)) {
         return { success: false, code: "INVALID_EMAIL", message: "Enter a valid email address." };
@@ -955,172 +952,87 @@ export function createFirestoreBackend({ firestoreOps, callGas, nowFn = () => Da
 
       const existing = await firestoreOps.queryWhereEq("users", "email", email);
       if (existing.length > 0) {
-        return {
-          success: false,
-          code: "EMAIL_EXISTS",
-          message: "Email already registered! Please login."
+        const existingDoc = existing[0];
+        const rawExisting = existingDoc.data || {};
+        const normExisting = normalizeUserData(existingDoc.id, rawExisting);
+        const sessionToken = generateToken("sess");
+        const resolvedName = clampString(
+          cleanLegacyString(rawExisting.fullName || rawExisting.name) || fullName,
+          120
+        );
+        const resolvedUsername =
+          sanitizeUsername(normExisting.username) ||
+          (await generateUniqueUsername("", resolvedName, email, existingDoc.id));
+        const resolvedPasswordHash = String(rawExisting.passwordHash || "").trim() || `firebase_auth$${randomHex(16)}`;
+        const resolvedLatestDeviceId = subId || normExisting.latestDeviceId;
+        const mergePatch = {
+          userId: existingDoc.id,
+          fullName: resolvedName,
+          email,
+          username: resolvedUsername,
+          passwordHash: resolvedPasswordHash,
+          avatarUrl: normExisting.avatarUrl,
+          theme: normExisting.theme,
+          latestDeviceId: resolvedLatestDeviceId,
+          sessionToken,
+          emailVerified,
+          failedLoginCount: 0,
+          loginLockedUntilMs: 0,
+          updatedAt: istNow
         };
-      }
+        if (firebaseUid) mergePatch.firebaseUid = firebaseUid;
+        if (!cleanLegacyString(rawExisting.authProvider)) mergePatch.authProvider = "password";
 
-      const otpDocId = `signup_${encodeDocKey(email)}`;
-      const existingOtpDoc = await firestoreOps.getDocById("otp_verifications", otpDocId);
-      const now = nowFn();
+        await upsertMergeDoc("users", existingDoc.id, mergePatch);
+        const { purgedCount } = await purgeExpiredTrashNotes(existingDoc.id, { migrateLegacy: true });
 
-      if (isResend) {
-        if (!existingOtpDoc || !existingOtpDoc.data || !existingOtpDoc.data.pendingPasswordHash) {
-          return {
-            success: false,
-            code: "OTP_EXPIRED",
-            message: "Signup session expired. Please re-enter your details."
-          };
-        }
-        if (now < Number(existingOtpDoc.data.resendAvailableAtMs || 0)) {
-          const waitSec = Math.ceil((Number(existingOtpDoc.data.resendAvailableAtMs) - now) / 1000);
-          return {
-            success: false,
-            code: "RESEND_COOLDOWN",
-            message: `Please wait ${waitSec}s before requesting another OTP.`
-          };
-        }
-      } else {
-        if (fullName.length < 2) {
-          return { success: false, code: "INVALID_NAME", message: "Full name must be at least 2 characters." };
-        }
-        if (password.length < 6) {
-          return { success: false, code: "INVALID_PASSWORD", message: "Password must be at least 6 characters." };
-        }
-      }
-
-      const otp = generateNumericOtp();
-      const otpHash = await hashOtp(otp, `signup:${email}`);
-      const pendingPasswordHash = isResend
-        ? existingOtpDoc.data.pendingPasswordHash
-        : await hashPassword(password);
-      const resolvedName = isResend ? existingOtpDoc.data.fullName || fullName : fullName;
-      const expiresAtMs = now + OTP_EXPIRY_MS;
-      const resendAvailableAtMs = now + OTP_RESEND_COOLDOWN_MS;
-
-      await firestoreOps.setDocById("otp_verifications", otpDocId, {
-        purpose: "signup",
-        email,
-        fullName: resolvedName,
-        pendingPasswordHash,
-        theme,
-        otpHash,
-        attempts: 0,
-        expiresAtMs,
-        resendAvailableAtMs,
-        updatedAtMs: now
-      });
-
-      const mailRes = await callGas({
-        action: "sendOTP",
-        email,
-        otp,
-        purpose: "signup",
-        fullName: resolvedName
-      });
-
-      if (!mailRes || mailRes.success !== true) {
         return {
-          success: false,
-          code: "OTP_SEND_FAILED",
-          message: (mailRes && mailRes.message) || "Unable to send OTP email right now."
+          success: true,
+          message: "Account linked! Please verify your email from the link sent to your inbox.",
+          data: {
+            userId: existingDoc.id,
+            fullName: resolvedName,
+            email,
+            username: resolvedUsername,
+            sessionToken,
+            theme: normExisting.theme,
+            avatarUrl: normExisting.avatarUrl,
+            latestDeviceId: resolvedLatestDeviceId,
+            emailVerified,
+            isNewUser: false,
+            purgedCount
+          }
         };
-      }
-
-      return {
-        success: true,
-        message: "6-digit OTP sent! Valid for 5 minutes.",
-        resendAfterSec: Math.ceil(OTP_RESEND_COOLDOWN_MS / 1000),
-        expiresAtMs,
-        expiresInSec: Math.ceil(OTP_EXPIRY_MS / 1000)
-      };
-    }
-
-    if (action === "verify_signup_otp") {
-      const email = sanitizeEmail(params.email);
-      const otp = String(params.otp || "").replace(/\D/g, "");
-      const reqTheme = String(params.theme || "").trim().toLowerCase() === "light" ? "light" : "dark";
-      const subId = getSubscriptionIdFromPayload(params);
-
-      if (!isValidEmail(email) || !/^\d{6}$/.test(otp)) {
-        return { success: false, code: "OTP_INVALID", message: "Enter a valid email and 6-digit OTP." };
-      }
-
-      const existing = await firestoreOps.queryWhereEq("users", "email", email);
-      if (existing.length > 0) {
-        return {
-          success: false,
-          code: "EMAIL_EXISTS",
-          message: "Email already registered! Please login."
-        };
-      }
-
-      const otpDocId = `signup_${encodeDocKey(email)}`;
-      const otpDoc = await firestoreOps.getDocById("otp_verifications", otpDocId);
-      const now = nowFn();
-
-      if (!otpDoc || !otpDoc.data || now > Number(otpDoc.data.expiresAtMs || 0)) {
-        return { success: false, code: "OTP_EXPIRED", message: "OTP expired. Please request a new code." };
-      }
-
-      const attempts = Number(otpDoc.data.attempts || 0);
-      if (attempts >= MAX_OTP_ATTEMPTS) {
-        await firestoreOps.deleteDocById("otp_verifications", otpDocId).catch(() => {});
-        return {
-          success: false,
-          code: "OTP_LOCKED",
-          message: "Too many incorrect attempts. Please request a new OTP."
-        };
-      }
-
-      const matched = await verifyOtpHash(otp, `signup:${email}`, otpDoc.data.otpHash);
-      if (!matched) {
-        const nextAttempts = attempts + 1;
-        if (nextAttempts >= MAX_OTP_ATTEMPTS) {
-          await firestoreOps.deleteDocById("otp_verifications", otpDocId).catch(() => {});
-          return {
-            success: false,
-            code: "OTP_LOCKED",
-            message: "Too many incorrect attempts. Please request a new OTP."
-          };
-        }
-        await firestoreOps.updateDocById("otp_verifications", otpDocId, {
-          attempts: nextAttempts,
-          updatedAtMs: now
-        });
-        return { success: false, code: "OTP_INVALID", message: "Incorrect OTP code. Please try again." };
       }
 
       const userId = `USR_${randomHex(8).toUpperCase()}`;
       const sessionToken = generateToken("sess");
-      const fullName = clampString(String(otpDoc.data.fullName || "User").trim() || "User", 120);
       const username = await generateUniqueUsername("", fullName, email, userId);
-      const createdAt = formatIST(new Date(now));
-      const theme = otpDoc.data.theme === "light" ? "light" : reqTheme;
 
-      await firestoreOps.setDocById("users", userId, {
+      const newUserDoc = {
         userId,
         fullName,
         email,
         username,
-        passwordHash: otpDoc.data.pendingPasswordHash,
+        passwordHash: `firebase_auth$${randomHex(16)}`,
         sessionToken,
         theme,
         avatarUrl: "",
         latestDeviceId: subId || "",
-        createdAt,
-        updatedAt: createdAt,
+        authProvider: "password",
+        emailVerified,
+        createdAt: istNow,
+        updatedAt: istNow,
         failedLoginCount: 0,
         loginLockedUntilMs: 0
-      });
+      };
+      if (firebaseUid) newUserDoc.firebaseUid = firebaseUid;
 
-      await firestoreOps.deleteDocById("otp_verifications", otpDocId).catch(() => {});
+      await upsertMergeDoc("users", userId, newUserDoc);
 
       return {
         success: true,
-        message: "Email verified! Account created successfully.",
+        message: "Account created! Check your inbox/spam folder and click the verification link.",
         data: {
           userId,
           fullName,
@@ -1129,13 +1041,138 @@ export function createFirestoreBackend({ firestoreOps, callGas, nowFn = () => Da
           sessionToken,
           theme,
           avatarUrl: "",
-          latestDeviceId: subId || ""
+          latestDeviceId: subId || "",
+          emailVerified,
+          isNewUser: true,
+          purgedCount: 0
+        }
+      };
+    }
+
+    if (action === "firebase_login") {
+      const email = sanitizeEmail(params.email);
+      if (!isValidEmail(email)) {
+        return { success: false, code: "INVALID_EMAIL", message: "Enter a valid email address." };
+      }
+
+      const rawDisplayName = clampString(String(params.fullName || params.displayName || "").trim(), 120);
+      const fallbackName = String(email.split("@")[0] || "User")
+        .replace(/[._-]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 120) || "User";
+      const firebaseUid = clampString(String(params.firebaseUid || params.uid || "").trim(), 128);
+      const emailVerified = parseBool(params.emailVerified);
+      const incomingTheme = String(params.theme || "").trim().toLowerCase() === "light" ? "light" : "dark";
+      const subId = getSubscriptionIdFromPayload(params);
+      const now = nowFn();
+      const istNow = formatIST(new Date(now));
+      const sessionToken = generateToken("sess");
+
+      const existingMatches = await firestoreOps.queryWhereEq("users", "email", email);
+      if (existingMatches.length > 0) {
+        const existingDoc = existingMatches[0];
+        const rawExisting = existingDoc.data || {};
+        const normExisting = normalizeUserData(existingDoc.id, rawExisting);
+        const existingCustomName = cleanLegacyString(rawExisting.fullName || rawExisting.name);
+        const resolvedFullName = clampString(
+          existingCustomName && existingCustomName.toLowerCase() !== "user"
+            ? existingCustomName
+            : rawDisplayName || fallbackName,
+          120
+        );
+        const resolvedUsername =
+          sanitizeUsername(normExisting.username) ||
+          (await generateUniqueUsername("", resolvedFullName, email, existingDoc.id));
+        const resolvedLatestDeviceId = subId || normExisting.latestDeviceId;
+        const existingPasswordHash = String(rawExisting.passwordHash || "").trim();
+        const resolvedPasswordHash = existingPasswordHash || `firebase_auth$${randomHex(16)}`;
+
+        const mergePatch = {
+          userId: existingDoc.id,
+          fullName: resolvedFullName,
+          email,
+          username: resolvedUsername,
+          passwordHash: resolvedPasswordHash,
+          avatarUrl: normExisting.avatarUrl,
+          theme: normExisting.theme,
+          latestDeviceId: resolvedLatestDeviceId,
+          sessionToken,
+          emailVerified,
+          failedLoginCount: 0,
+          loginLockedUntilMs: 0,
+          updatedAt: istNow
+        };
+        if (firebaseUid) mergePatch.firebaseUid = firebaseUid;
+        if (!cleanLegacyString(rawExisting.authProvider)) mergePatch.authProvider = "password";
+
+        await upsertMergeDoc("users", existingDoc.id, mergePatch);
+        const { purgedCount } = await purgeExpiredTrashNotes(existingDoc.id, { migrateLegacy: true });
+
+        return {
+          success: true,
+          message: "Signed in successfully.",
+          data: {
+            userId: existingDoc.id,
+            fullName: resolvedFullName,
+            email,
+            username: resolvedUsername,
+            sessionToken,
+            theme: normExisting.theme,
+            avatarUrl: normExisting.avatarUrl,
+            latestDeviceId: resolvedLatestDeviceId,
+            emailVerified,
+            isNewUser: false,
+            purgedCount
+          }
+        };
+      }
+
+      const userId = `USR_${randomHex(8).toUpperCase()}`;
+      const fullName = rawDisplayName || fallbackName;
+      const username = await generateUniqueUsername("", fullName, email, userId);
+      const newUserDoc = {
+        userId,
+        fullName,
+        email,
+        username,
+        passwordHash: `firebase_auth$${randomHex(16)}`,
+        avatarUrl: "",
+        theme: incomingTheme,
+        latestDeviceId: subId,
+        sessionToken,
+        authProvider: "password",
+        emailVerified,
+        failedLoginCount: 0,
+        loginLockedUntilMs: 0,
+        createdAt: istNow,
+        updatedAt: istNow
+      };
+      if (firebaseUid) newUserDoc.firebaseUid = firebaseUid;
+
+      await upsertMergeDoc("users", userId, newUserDoc);
+
+      return {
+        success: true,
+        message: "Signed in successfully.",
+        data: {
+          userId,
+          fullName,
+          email,
+          username,
+          sessionToken,
+          theme: incomingTheme,
+          avatarUrl: "",
+          latestDeviceId: subId,
+          emailVerified,
+          isNewUser: true,
+          purgedCount: 0
         }
       };
     }
 
     // -----------------------------------------------------------------------
-    // 2. LOGIN / LOGOUT / SESSION CHECK
+    // 2. LEGACY FIRESTORE LOGIN / LOGOUT / SESSION CHECK
     // -----------------------------------------------------------------------
     if (action === "login") {
       const identifier = String(params.email || params.username || "").trim().toLowerCase();
@@ -1173,6 +1210,13 @@ export function createFirestoreBackend({ firestoreOps, callGas, nowFn = () => Da
           success: false,
           code: "GOOGLE_ONLY_ACCOUNT",
           message: "This account uses Google Sign-In. Click 'Continue with Google' or use Forgot Password to set a password."
+        };
+      }
+      if (pwCheck.firebaseManaged) {
+        return {
+          success: false,
+          code: "INVALID_CREDENTIALS",
+          message: "Invalid email or password."
         };
       }
       if (!pwCheck.valid) {
@@ -1403,176 +1447,7 @@ export function createFirestoreBackend({ firestoreOps, callGas, nowFn = () => Da
     }
 
     // -----------------------------------------------------------------------
-    // 3. FORGOT PASSWORD OTP FLOW
-    // -----------------------------------------------------------------------
-    if (action === "send_otp") {
-      const email = sanitizeEmail(params.email);
-      if (!isValidEmail(email)) {
-        return { success: false, code: "INVALID_EMAIL", message: "Please enter a valid email address." };
-      }
-
-      const matches = await firestoreOps.queryWhereEq("users", "email", email);
-      if (matches.length === 0) {
-        return { success: false, code: "USER_NOT_FOUND", message: "Email account not found." };
-      }
-      const userDoc = matches[0];
-      const otpDocId = `forgot_${encodeDocKey(email)}`;
-      const existingOtpDoc = await firestoreOps.getDocById("otp_verifications", otpDocId);
-      const now = nowFn();
-
-      if (existingOtpDoc && existingOtpDoc.data && now < Number(existingOtpDoc.data.resendAvailableAtMs || 0)) {
-        const waitSec = Math.ceil((Number(existingOtpDoc.data.resendAvailableAtMs) - now) / 1000);
-        return {
-          success: false,
-          code: "RESEND_COOLDOWN",
-          message: `Please wait ${waitSec}s before requesting another OTP.`
-        };
-      }
-
-      const otp = generateNumericOtp();
-      const otpHash = await hashOtp(otp, `forgot:${email}`);
-      const expiresAtMs = now + OTP_EXPIRY_MS;
-      const resendAvailableAtMs = now + OTP_RESEND_COOLDOWN_MS;
-
-      await firestoreOps.setDocById("otp_verifications", otpDocId, {
-        purpose: "forgot_password",
-        email,
-        userId: userDoc.id,
-        otpHash,
-        attempts: 0,
-        expiresAtMs,
-        resendAvailableAtMs,
-        resetToken: "",
-        resetExpiresAtMs: 0,
-        updatedAtMs: now
-      });
-
-      const mailRes = await callGas({
-        action: "sendOTP",
-        email,
-        otp,
-        purpose: "forgot_password",
-        fullName: String(userDoc.data.fullName || "")
-      });
-
-      if (!mailRes || mailRes.success !== true) {
-        return {
-          success: false,
-          code: "OTP_SEND_FAILED",
-          message: (mailRes && mailRes.message) || "Unable to send OTP email right now."
-        };
-      }
-
-      return {
-        success: true,
-        message: "6-digit OTP sent! Valid for 5 minutes.",
-        resendAfterSec: Math.ceil(OTP_RESEND_COOLDOWN_MS / 1000),
-        expiresAtMs,
-        expiresInSec: Math.ceil(OTP_EXPIRY_MS / 1000)
-      };
-    }
-
-    if (action === "verify_otp") {
-      const email = sanitizeEmail(params.email);
-      const otp = String(params.otp || "").replace(/\D/g, "");
-      if (!isValidEmail(email) || !/^\d{6}$/.test(otp)) {
-        return { success: false, code: "OTP_INVALID", message: "Enter a valid 6-digit OTP." };
-      }
-
-      const otpDocId = `forgot_${encodeDocKey(email)}`;
-      const otpDoc = await firestoreOps.getDocById("otp_verifications", otpDocId);
-      const now = nowFn();
-
-      if (!otpDoc || !otpDoc.data || now > Number(otpDoc.data.expiresAtMs || 0)) {
-        return { success: false, code: "OTP_EXPIRED", message: "OTP expired. Please request a new code." };
-      }
-
-      const attempts = Number(otpDoc.data.attempts || 0);
-      if (attempts >= MAX_OTP_ATTEMPTS) {
-        await firestoreOps.deleteDocById("otp_verifications", otpDocId).catch(() => {});
-        return { success: false, code: "OTP_LOCKED", message: "Too many incorrect attempts. Please request a new OTP." };
-      }
-
-      const matched = await verifyOtpHash(otp, `forgot:${email}`, otpDoc.data.otpHash);
-      if (!matched) {
-        const nextAttempts = attempts + 1;
-        if (nextAttempts >= MAX_OTP_ATTEMPTS) {
-          await firestoreOps.deleteDocById("otp_verifications", otpDocId).catch(() => {});
-          return { success: false, code: "OTP_LOCKED", message: "Too many incorrect attempts. Please request a new OTP." };
-        }
-        await firestoreOps.updateDocById("otp_verifications", otpDocId, {
-          attempts: nextAttempts,
-          updatedAtMs: now
-        });
-        return { success: false, code: "OTP_INVALID", message: "Incorrect OTP code. Please try again." };
-      }
-
-      const resetToken = generateToken("rst");
-      await firestoreOps.updateDocById("otp_verifications", otpDocId, {
-        resetToken,
-        resetExpiresAtMs: now + 10 * 60 * 1000,
-        otpHash: "",
-        updatedAtMs: now
-      });
-
-      return {
-        success: true,
-        resetToken,
-        message: "OTP verified."
-      };
-    }
-
-    if (action === "reset_password_otp") {
-      const email = sanitizeEmail(params.email);
-      const resetToken = String(params.resetToken || "").trim();
-      const newPassword = String(params.newPassword || "");
-      const confirmPassword = params.confirmPassword !== undefined ? String(params.confirmPassword) : newPassword;
-
-      if (newPassword.length < 6) {
-        return { success: false, code: "INVALID_PASSWORD", message: "Password must be at least 6 characters." };
-      }
-      if (newPassword !== confirmPassword) {
-        return { success: false, code: "PASSWORD_MISMATCH", message: "Passwords do not match." };
-      }
-
-      const otpDocId = `forgot_${encodeDocKey(email)}`;
-      const otpDoc = await firestoreOps.getDocById("otp_verifications", otpDocId);
-      const now = nowFn();
-
-      if (
-        !otpDoc ||
-        !otpDoc.data ||
-        !otpDoc.data.resetToken ||
-        !constantTimeEquals(otpDoc.data.resetToken, resetToken) ||
-        now > Number(otpDoc.data.resetExpiresAtMs || 0)
-      ) {
-        return { success: false, code: "INVALID_TOKEN", message: "Reset session expired. Please verify OTP again." };
-      }
-
-      const users = await firestoreOps.queryWhereEq("users", "email", email);
-      if (users.length === 0) {
-        return { success: false, code: "USER_NOT_FOUND", message: "Account not found." };
-      }
-
-      const nextHash = await hashPassword(newPassword);
-      await firestoreOps.updateDocById("users", users[0].id, {
-        passwordHash: nextHash,
-        sessionToken: "",
-        failedLoginCount: 0,
-        loginLockedUntilMs: 0,
-        updatedAt: formatIST(new Date(now))
-      });
-
-      await firestoreOps.deleteDocById("otp_verifications", otpDocId).catch(() => {});
-
-      return {
-        success: true,
-        message: "Password updated successfully! Please login."
-      };
-    }
-
-    // -----------------------------------------------------------------------
-    // 4. PROFILE, THEME, PASSWORD & ACCOUNT DELETION
+    // 3. PROFILE, EMAIL SYNC, THEME, PASSWORD & ACCOUNT DELETION
     // -----------------------------------------------------------------------
     if (action === "update_profile") {
       const check = await requireValidSession(params.userId, params.sessionToken);
@@ -1590,8 +1465,8 @@ export function createFirestoreBackend({ firestoreOps, callGas, nowFn = () => Da
       if (nextEmail && nextEmail !== String(u.email || "").toLowerCase()) {
         return {
           success: false,
-          code: "OTP_REQUIRED",
-          message: "Please verify your new email address with a 6-digit OTP."
+          code: "EMAIL_LINK_REQUIRED",
+          message: "Please confirm your new email address via the verification link sent to your new inbox."
         };
       }
 
@@ -1635,15 +1510,13 @@ export function createFirestoreBackend({ firestoreOps, callGas, nowFn = () => Da
       };
     }
 
-    if (action === "send_profile_email_otp") {
+    if (action === "sync_verified_email") {
       const check = await requireValidSession(params.userId, params.sessionToken);
       if (!check.ok) return check.response;
 
       const userDoc = check.userDoc;
-      const newEmail = sanitizeEmail(params.newEmail);
-      const fullName = String(params.fullName || userDoc.data.fullName || "").trim().slice(0, 120);
-      const isResend = parseBool(params.isResend);
-
+      const newEmail = sanitizeEmail(params.newEmail || params.email);
+      const emailVerified = params.emailVerified !== undefined ? parseBool(params.emailVerified) : true;
       if (!isValidEmail(newEmail)) {
         return { success: false, code: "INVALID_EMAIL", message: "Enter a valid email address." };
       }
@@ -1653,117 +1526,30 @@ export function createFirestoreBackend({ firestoreOps, callGas, nowFn = () => Da
         return { success: false, code: "EMAIL_EXISTS", message: "This email is already used by another account." };
       }
 
-      const otpDocId = `profile_email_${userDoc.id}`;
-      const existingOtpDoc = await firestoreOps.getDocById("otp_verifications", otpDocId);
-      const now = nowFn();
-
-      if (isResend && existingOtpDoc && existingOtpDoc.data && now < Number(existingOtpDoc.data.resendAvailableAtMs || 0)) {
-        const waitSec = Math.ceil((Number(existingOtpDoc.data.resendAvailableAtMs) - now) / 1000);
-        return {
-          success: false,
-          code: "RESEND_COOLDOWN",
-          message: `Please wait ${waitSec}s before requesting another OTP.`
-        };
-      }
-
-      const otp = generateNumericOtp();
-      const otpHash = await hashOtp(otp, `profile_email:${userDoc.id}:${newEmail}`);
-      const expiresAtMs = now + OTP_EXPIRY_MS;
-      const resendAvailableAtMs = now + OTP_RESEND_COOLDOWN_MS;
-
-      await firestoreOps.setDocById("otp_verifications", otpDocId, {
-        purpose: "profile_email",
-        userId: userDoc.id,
-        email: newEmail,
-        fullName,
-        otpHash,
-        attempts: 0,
-        expiresAtMs,
-        resendAvailableAtMs,
-        updatedAtMs: now
-      });
-
-      const mailRes = await callGas({
-        action: "sendOTP",
-        email: newEmail,
-        otp,
-        purpose: "profile_email",
-        fullName
-      });
-
-      if (!mailRes || mailRes.success !== true) {
-        return {
-          success: false,
-          code: "OTP_SEND_FAILED",
-          message: (mailRes && mailRes.message) || "Unable to send verification code right now."
-        };
+      const currentEmail = sanitizeEmail(userDoc.data.email);
+      const resolvedName = String(userDoc.data.fullName || "User").trim() || "User";
+      if (currentEmail !== newEmail || parseBool(userDoc.data.emailVerified) !== emailVerified) {
+        await firestoreOps.updateDocById("users", userDoc.id, {
+          email: newEmail,
+          emailVerified,
+          updatedAt: formatIST(new Date(nowFn()))
+        });
+        if (currentEmail !== newEmail) {
+          await syncOwnerNameInShares(userDoc.id, resolvedName, newEmail);
+        }
       }
 
       return {
         success: true,
-        message: "Verification OTP sent to your new email.",
-        resendAfterSec: Math.ceil(OTP_RESEND_COOLDOWN_MS / 1000),
-        expiresAtMs,
-        expiresInSec: Math.ceil(OTP_EXPIRY_MS / 1000)
-      };
-    }
-
-    if (action === "verify_profile_email_otp") {
-      const check = await requireValidSession(params.userId, params.sessionToken);
-      if (!check.ok) return check.response;
-
-      const userDoc = check.userDoc;
-      const newEmail = sanitizeEmail(params.newEmail);
-      const otp = String(params.otp || "").replace(/\D/g, "");
-      const fullName = String(params.fullName || userDoc.data.fullName || "").trim().slice(0, 120);
-
-      if (!isValidEmail(newEmail) || !/^\d{6}$/.test(otp)) {
-        return { success: false, code: "OTP_INVALID", message: "Enter a valid 6-digit OTP." };
-      }
-
-      const existing = await firestoreOps.queryWhereEq("users", "email", newEmail);
-      if (existing.some((item) => item.id !== userDoc.id)) {
-        return { success: false, code: "EMAIL_EXISTS", message: "This email is already used by another account." };
-      }
-
-      const otpDocId = `profile_email_${userDoc.id}`;
-      const otpDoc = await firestoreOps.getDocById("otp_verifications", otpDocId);
-      const now = nowFn();
-
-      if (!otpDoc || !otpDoc.data || now > Number(otpDoc.data.expiresAtMs || 0)) {
-        return { success: false, code: "OTP_EXPIRED", message: "OTP expired. Please request a new code." };
-      }
-
-      const attempts = Number(otpDoc.data.attempts || 0);
-      if (attempts >= MAX_OTP_ATTEMPTS) {
-        await firestoreOps.deleteDocById("otp_verifications", otpDocId).catch(() => {});
-        return { success: false, code: "OTP_LOCKED", message: "Too many incorrect attempts. Request a new OTP." };
-      }
-
-      const matched = await verifyOtpHash(otp, `profile_email:${userDoc.id}:${newEmail}`, otpDoc.data.otpHash);
-      if (!matched) {
-        const nextAttempts = attempts + 1;
-        await firestoreOps.updateDocById("otp_verifications", otpDocId, { attempts: nextAttempts, updatedAtMs: now });
-        return { success: false, code: "OTP_INVALID", message: "Incorrect OTP code. Please try again." };
-      }
-
-      await firestoreOps.updateDocById("users", userDoc.id, {
-        email: newEmail,
-        fullName: fullName || userDoc.data.fullName,
-        updatedAt: formatIST(new Date(now))
-      });
-      await firestoreOps.deleteDocById("otp_verifications", otpDocId).catch(() => {});
-      await syncOwnerNameInShares(userDoc.id, fullName || userDoc.data.fullName, newEmail);
-
-      return {
-        success: true,
-        message: "Email address updated.",
+        message: "Email address synced.",
         data: {
           userId: userDoc.id,
-          fullName: fullName || userDoc.data.fullName,
+          fullName: resolvedName,
           email: newEmail,
           username: String(userDoc.data.username || ""),
-          avatarUrl: sanitizeSafeHttpsUrl(userDoc.data.avatarUrl)
+          avatarUrl: sanitizeSafeHttpsUrl(userDoc.data.avatarUrl),
+          theme: userDoc.data.theme === "light" ? "light" : "dark",
+          emailVerified
         }
       };
     }
@@ -1795,141 +1581,7 @@ export function createFirestoreBackend({ firestoreOps, callGas, nowFn = () => Da
       return { success: true, message: "Password updated. Please sign in again." };
     }
 
-    if (action === "send_delete_account_otp") {
-      const check = await requireValidSession(params.userId, params.sessionToken);
-      if (!check.ok) return check.response;
-
-      const u = check.userDoc.data;
-      const identifier = String(params.email || "").trim().toLowerCase();
-      const password = String(params.password || "");
-      const matchesAccount =
-        identifier &&
-        (identifier === String(u.email || "").toLowerCase() ||
-          sanitizeUsername(identifier) === String(u.username || "").toLowerCase());
-
-      if (!matchesAccount || !password) {
-        return {
-          success: false,
-          code: "INVALID_CREDENTIALS",
-          message: "Incorrect email or password."
-        };
-      }
-
-      const pwCheck = await verifyPassword(password, u.passwordHash);
-      if (!pwCheck.valid) {
-        return {
-          success: false,
-          code: "INVALID_CREDENTIALS",
-          message: "Incorrect email or password."
-        };
-      }
-
-      const targetEmail = String(u.email || "").trim().toLowerCase();
-      const otpDocId = `delete_${check.userDoc.id}`;
-      const existingOtp = await firestoreOps.getDocById("otp_verifications", otpDocId);
-      const now = nowFn();
-
-      if (existingOtp && existingOtp.data && now < Number(existingOtp.data.resendAvailableAtMs || 0)) {
-        const waitSec = Math.ceil((Number(existingOtp.data.resendAvailableAtMs) - now) / 1000);
-        return {
-          success: false,
-          code: "RESEND_COOLDOWN",
-          message: `Please wait ${waitSec}s before requesting another OTP.`
-        };
-      }
-
-      const otp = generateNumericOtp();
-      const otpHash = await hashOtp(otp, `delete:${check.userDoc.id}:${targetEmail}`);
-      const expiresAtMs = now + OTP_EXPIRY_MS;
-      const resendAvailableAtMs = now + OTP_RESEND_COOLDOWN_MS;
-
-      await firestoreOps.setDocById("otp_verifications", otpDocId, {
-        purpose: "delete_account",
-        userId: check.userDoc.id,
-        email: targetEmail,
-        otpHash,
-        attempts: 0,
-        expiresAtMs,
-        resendAvailableAtMs,
-        updatedAtMs: now
-      });
-
-      const mailRes = await callGas({
-        action: "sendOTP",
-        email: targetEmail,
-        otp,
-        purpose: "delete_account",
-        fullName: String(u.fullName || "")
-      });
-
-      if (!mailRes || mailRes.success !== true) {
-        return {
-          success: false,
-          code: "OTP_SEND_FAILED",
-          message: (mailRes && mailRes.message) || "Unable to send verification OTP right now."
-        };
-      }
-
-      return {
-        success: true,
-        targetEmail,
-        resendAfterSec: Math.ceil(OTP_RESEND_COOLDOWN_MS / 1000),
-        expiresAtMs,
-        expiresInSec: Math.ceil(OTP_EXPIRY_MS / 1000)
-      };
-    }
-
-    if (action === "delete_account") {
-      const check = await requireValidSession(params.userId, params.sessionToken);
-      if (!check.ok) return check.response;
-
-      const uid = check.userDoc.id;
-      const u = check.userDoc.data;
-      const identifier = String(params.email || "").trim().toLowerCase();
-      const password = String(params.password || "");
-      const otp = String(params.otp || "").replace(/\D/g, "");
-
-      const matchesAccount =
-        identifier &&
-        (identifier === String(u.email || "").toLowerCase() ||
-          sanitizeUsername(identifier) === String(u.username || "").toLowerCase());
-
-      if (!matchesAccount || !password) {
-        return { success: false, code: "INVALID_CREDENTIALS", message: "Incorrect email or password." };
-      }
-
-      const pwCheck = await verifyPassword(password, u.passwordHash);
-      if (!pwCheck.valid) {
-        return { success: false, code: "INVALID_CREDENTIALS", message: "Incorrect email or password." };
-      }
-
-      if (!otp) {
-        return { success: false, code: "OTP_REQUIRED", message: "Please enter the 6-digit confirmation OTP." };
-      }
-
-      const targetEmail = String(u.email || "").trim().toLowerCase();
-      const otpDocId = `delete_${uid}`;
-      const otpDoc = await firestoreOps.getDocById("otp_verifications", otpDocId);
-      const now = nowFn();
-
-      if (!otpDoc || !otpDoc.data || now > Number(otpDoc.data.expiresAtMs || 0)) {
-        return { success: false, code: "OTP_EXPIRED", message: "OTP expired. Please request a new code." };
-      }
-
-      const attempts = Number(otpDoc.data.attempts || 0);
-      if (attempts >= MAX_OTP_ATTEMPTS) {
-        await firestoreOps.deleteDocById("otp_verifications", otpDocId).catch(() => {});
-        return { success: false, code: "OTP_LOCKED", message: "Too many incorrect attempts." };
-      }
-
-      const matched = await verifyOtpHash(otp, `delete:${uid}:${targetEmail}`, otpDoc.data.otpHash);
-      if (!matched) {
-        const nextAttempts = attempts + 1;
-        await firestoreOps.updateDocById("otp_verifications", otpDocId, { attempts: nextAttempts, updatedAtMs: now });
-        return { success: false, code: "OTP_INVALID", message: "Incorrect OTP code." };
-      }
-
-      // Cascade delete notes, owned shares, collaborator entries, OTP records, and user profile
+    async function cascadeDeleteUserData(uid, targetEmail) {
       const ownedNotes = await queryUserNotes(uid);
       for (const n of ownedNotes) {
         await firestoreOps.deleteDocById("notes", n.id);
@@ -1940,12 +1592,13 @@ export function createFirestoreBackend({ firestoreOps, callGas, nowFn = () => Da
         await firestoreOps.deleteDocById("shares", s.id);
       }
 
-      if (targetEmail) {
-        const collabShares = await firestoreOps.queryWhereArrayContains("shares", "collaboratorEmails", targetEmail);
+      const cleanEmail = sanitizeEmail(targetEmail);
+      if (cleanEmail) {
+        const collabShares = await firestoreOps.queryWhereArrayContains("shares", "collaboratorEmails", cleanEmail);
         for (const cs of collabShares) {
           const data = cs.data || {};
           const nextCollabs = (Array.isArray(data.collaborators) ? data.collaborators : []).filter(
-            (c) => String(c.email || "").toLowerCase() !== targetEmail
+            (c) => String(c.email || "").toLowerCase() !== cleanEmail
           );
           const nextEmails = nextCollabs.map((c) => String(c.email || "").toLowerCase()).filter(Boolean);
           if (!data.publicEnabled && nextCollabs.length === 0) {
@@ -1959,48 +1612,65 @@ export function createFirestoreBackend({ firestoreOps, callGas, nowFn = () => Da
         }
       }
 
-      await firestoreOps.deleteDocById("otp_verifications", otpDocId).catch(() => {});
-      await firestoreOps.deleteDocById("otp_verifications", `profile_email_${uid}`).catch(() => {});
       await firestoreOps.deleteDocById("users", uid);
+    }
 
+    if (action === "delete_account_verified") {
+      const check = await requireValidSession(params.userId, params.sessionToken);
+      if (!check.ok) return check.response;
+      if (!parseBool(params.reauthenticated)) {
+        return {
+          success: false,
+          code: "REAUTH_REQUIRED",
+          message: "Please re-verify your identity before deleting your account."
+        };
+      }
+
+      const uid = check.userDoc.id;
+      const targetEmail = String(check.userDoc.data.email || "").trim().toLowerCase();
+      await cascadeDeleteUserData(uid, targetEmail);
+      return { success: true, message: "Your account and notes have been permanently deleted." };
+    }
+
+    if (action === "delete_account") {
+      const check = await requireValidSession(params.userId, params.sessionToken);
+      if (!check.ok) return check.response;
+
+      const uid = check.userDoc.id;
+      const u = check.userDoc.data;
+      const identifier = String(params.email || "").trim().toLowerCase();
+      const password = String(params.password || "");
+
+      const matchesAccount =
+        identifier &&
+        (identifier === String(u.email || "").toLowerCase() ||
+          sanitizeUsername(identifier) === String(u.username || "").toLowerCase());
+
+      if (!matchesAccount || !password) {
+        return { success: false, code: "INVALID_CREDENTIALS", message: "Incorrect email or password." };
+      }
+
+      const pwCheck = await verifyPassword(password, u.passwordHash);
+      if (!pwCheck.valid) {
+        return { success: false, code: "INVALID_CREDENTIALS", message: "Incorrect email or password." };
+      }
+
+      const targetEmail = String(u.email || "").trim().toLowerCase();
+      await cascadeDeleteUserData(uid, targetEmail);
       return { success: true, message: "Your account and notes have been permanently deleted." };
     }
 
     // -----------------------------------------------------------------------
-    // 5. MEDIA / AVATAR UPLOAD VIA GAS uploadPhoto ONLY
+    // 4. MEDIA / AVATAR UPLOAD (Server upload endpoint removed)
     // -----------------------------------------------------------------------
     if (action === "upload_image") {
       const check = await requireValidSession(params.userId, params.sessionToken);
       if (!check.ok) return check.response;
 
-      const gasRes = await callGas({
-        action: "uploadPhoto",
-        imageData: params.imageData || "",
-        fileName: params.fileName || "avatar.jpg",
-        mimeType: params.mimeType || "image/jpeg"
-      });
-
-      if (!gasRes || gasRes.success !== true || !(gasRes.data && gasRes.data.fileId)) {
-        return {
-          success: false,
-          code: (gasRes && gasRes.code) || "UPLOAD_FAILED",
-          message: (gasRes && gasRes.message) || "Could not upload profile photo."
-        };
-      }
-
-      const safeUrl = sanitizeSafeHttpsUrl(gasRes.data.url || gasRes.url);
-      await firestoreOps.updateDocById("users", check.userDoc.id, {
-        avatarUrl: safeUrl,
-        updatedAt: formatIST(new Date(nowFn()))
-      });
-
       return {
-        success: true,
-        data: {
-          ...gasRes.data,
-          url: safeUrl,
-          avatarUrl: safeUrl
-        }
+        success: false,
+        code: "UPLOAD_UNAVAILABLE",
+        message: "Photo upload is currently unavailable. Existing photos still load normally."
       };
     }
 
@@ -2018,63 +1688,10 @@ export function createFirestoreBackend({ firestoreOps, callGas, nowFn = () => Da
       const check = await requireValidSession(params.userId, params.sessionToken);
       if (!check.ok) return check.response;
 
-      const kind = String(params.kind || "image").trim().toLowerCase();
-      if (kind === "audio") {
-        return {
-          success: false,
-          code: "UNSUPPORTED_MEDIA",
-          message: "Only photo uploads are enabled on the Drive uploader."
-        };
-      }
-
-      const gasRes = await callGas({
-        action: "uploadPhoto",
-        imageData: params.imageData || params.mediaData || "",
-        fileName: params.fileName || (kind === "drawing" ? "drawing.jpg" : "photo.jpg"),
-        mimeType: params.mimeType || "image/jpeg"
-      });
-
-      if (!gasRes || gasRes.success !== true || !(gasRes.data && gasRes.data.fileId)) {
-        return {
-          success: false,
-          code: (gasRes && gasRes.code) || "UPLOAD_FAILED",
-          message: (gasRes && gasRes.message) || "Could not upload image."
-        };
-      }
-
-      const safeUrl = sanitizeSafeHttpsUrl(gasRes.data.url || gasRes.url);
-      const noteId = String(params.noteId || "").trim();
-      let updatedAttachments = null;
-
-      if (noteId && !noteId.startsWith("TEMP_")) {
-        const noteDoc = await firestoreOps.getDocById("notes", noteId);
-        const normNote = noteDoc && noteDoc.data ? normalizeNoteData(noteDoc.id, noteDoc.data) : null;
-        if (normNote && normNote.User_ID === check.userDoc.id) {
-          const nextSerialized = appendAttachmentToken(normNote.Attachments, {
-            kind: kind === "drawing" ? "drawing" : "image",
-            fileId: gasRes.data.fileId,
-            mimeType: gasRes.data.mimeType || "image/jpeg",
-            name: gasRes.data.name || "photo.jpg"
-          });
-          await firestoreOps.updateDocById("notes", noteId, {
-            Note_ID: normNote.Note_ID,
-            User_ID: normNote.User_ID,
-            Status: normNote.Status,
-            Attachments: clampString(nextSerialized, 20000),
-            Updated_At: formatIST(new Date(nowFn()))
-          });
-          updatedAttachments = removeAttachmentToken(nextSerialized, "__none__").attachments;
-        }
-      }
-
       return {
-        success: true,
-        data: {
-          ...gasRes.data,
-          url: safeUrl,
-          kind: kind === "drawing" ? "drawing" : "image",
-          attachments: updatedAttachments
-        }
+        success: false,
+        code: "UPLOAD_UNAVAILABLE",
+        message: "Photo upload is currently unavailable. Existing photos still load normally."
       };
     }
 
