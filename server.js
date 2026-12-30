@@ -197,6 +197,11 @@ app.delete('/api/session', (req, res) => {
 // =========================================================================
 const ONESIGNAL_APP_ID = String(process.env.ONESIGNAL_APP_ID || 'a3352f2b-4b7c-4881-9e04-8408185d504c').trim();
 const ONESIGNAL_API_URL = 'https://api.onesignal.com/notifications';
+const scheduleNotificationHandler = require('./api/schedule-notification.js');
+
+app.all('/api/schedule-notification', (req, res) => {
+  return scheduleNotificationHandler(req, res);
+});
 
 async function fetchUserLastSubscriptionId(docId) {
   const cleanId = String(docId || '').trim();
@@ -531,7 +536,7 @@ app.get(['/sw.js', '/service-worker.js'], (_req, res) => {
   res.sendFile(path.join(__dirname, 'sw.js'));
 });
 
-app.get(['/OneSignalSDKWorker.js', '/SheetKeep/OneSignalSDKWorker.js'], (_req, res) => {
+app.get('/OneSignalSDKWorker.js', (_req, res) => {
   res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
   res.setHeader('Service-Worker-Allowed', '/');

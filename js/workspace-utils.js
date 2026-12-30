@@ -1280,38 +1280,19 @@
     return out;
   }
 
-  function getOneSignalConfig(pathname, hostname) {
-    const pathStr = String(pathname || "");
+  function getOneSignalConfig(_pathname, hostname) {
     const hostStr = String(hostname || "").toLowerCase();
     const isLocalhost = hostStr === "localhost" || hostStr === "127.0.0.1";
-    const isGithubPages = hostStr.endsWith(".github.io");
-    let subpath = "";
-    if (pathStr === "/SheetKeep" || pathStr.indexOf("/SheetKeep/") === 0) {
-      subpath = "SheetKeep";
-    } else if (isGithubPages) {
-      const seg = pathStr.replace(/^\/+/, "").split("/")[0] || "";
-      if (seg && !/\.html?$/i.test(seg)) {
-        subpath = seg;
-      }
-    }
     return {
       appId: "a3352f2b-4b7c-4881-9e04-8408185d504c",
-      serviceWorkerPath: subpath ? subpath + "/OneSignalSDKWorker.js" : "OneSignalSDKWorker.js",
-      serviceWorkerParam: { scope: subpath ? "/" + subpath + "/" : "/" },
+      serviceWorkerPath: "OneSignalSDKWorker.js",
+      serviceWorkerParam: { scope: "/" },
       allowLocalhostAsSecureOrigin: isLocalhost
     };
   }
 
-  function resolveOneSignalScheduleEndpoint(hostname, explicitProxyUrl) {
-    const customUrl = String(explicitProxyUrl || "").trim();
-    if (/^https?:\/\//i.test(customUrl)) {
-      return customUrl;
-    }
-    const hostStr = String(hostname || "").toLowerCase();
-    if (hostStr.endsWith(".github.io")) {
-      return "";
-    }
-    return "./api/onesignal/notifications";
+  function resolveOneSignalScheduleEndpoint() {
+    return "/api/schedule-notification";
   }
 
   function formatOneSignalScheduleToast(outcome) {
@@ -1339,19 +1320,11 @@
     const status = Number(info.status || 0);
     const detail = String(info.message || info.error || "").trim();
 
-    if (code === "STATIC_HOST_NO_PROXY" || status === 405) {
-      return {
-        type: "warning",
-        title: "Push Proxy Required on GitHub Pages",
-        message: "Reminder saved to Firestore. GitHub Pages blocks POST to static routes (405), and the OneSignal REST API key cannot safely live in browser code. Deploy functions/index.js or set window.__ONE_SIGNAL_PROXY_URL.",
-        durationMs: 11000
-      };
-    }
     if (code === "ONESIGNAL_KEY_MISSING" || status === 503) {
       return {
         type: "error",
         title: "OneSignal Key Missing",
-        message: detail || "ONESIGNAL_REST_API_KEY is not set on the server environment.",
+        message: detail || "ONESIGNAL_REST_API_KEY is not set in Vercel Environment Variables.",
         durationMs: 9000
       };
     }
@@ -1359,23 +1332,15 @@
       return {
         type: "warning",
         title: "Device Not Subscribed",
-        message: detail || "No OneSignal PushSubscription.id saved for this account yet. Click Enable Notifications first.",
+        message: detail || "No lastActiveSubscriptionId found for this account yet. Click Enable Notifications first.",
         durationMs: 8000
-      };
-    }
-    if (status === 404) {
-      return {
-        type: "error",
-        title: "Push API Endpoint Not Found (404)",
-        message: "No backend server at ./api/onesignal/notifications. Deploy Firebase Cloud Functions (functions/index.js) with ONESIGNAL_REST_API_KEY or set window.__ONE_SIGNAL_PROXY_URL.",
-        durationMs: 10000
       };
     }
     if (code === "NETWORK_ERROR") {
       return {
         type: "error",
-        title: "OneSignal Network / CORS Error",
-        message: detail || "Browser could not reach the notification endpoint.",
+        title: "Notification Request Failed",
+        message: detail || "Browser could not reach /api/schedule-notification.",
         durationMs: 9000
       };
     }

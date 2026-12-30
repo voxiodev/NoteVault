@@ -46,12 +46,12 @@ import {
   signOut
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 
-import { FIREBASE_CONFIG } from "./firebase-config.js?v=160";
+import { FIREBASE_CONFIG } from "./firebase-config.js?v=161";
 import {
   createFirestoreBackend,
   mapFirebaseAuthErrorMessage,
   mapGoogleAuthErrorMessage
-} from "./firebase-backend-core.js?v=160";
+} from "./firebase-backend-core.js?v=161";
 
 const OperationType = {
   CREATE: "create",
@@ -225,6 +225,33 @@ async function saveActiveSubscriptionId(subscriptionId, options = {}) {
     console.warn("[NoteVault] Failed to save activeSubscriptionId:", err && err.message ? err.message : err);
     return { success: false, error: err && err.message ? err.message : String(err) };
   }
+}
+
+async function getLastActiveSubscriptionId(options = {}) {
+  const candidates = [];
+  const fbUser = auth.currentUser;
+  if (fbUser && fbUser.uid) candidates.push(String(fbUser.uid).trim());
+  const extraUid = String(options.userId || "").trim();
+  if (extraUid && !candidates.includes(extraUid)) candidates.push(extraUid);
+
+  for (const uid of candidates) {
+    if (!uid) continue;
+    try {
+      const snap = await getDoc(doc(db, "users", uid));
+      if (!snap.exists()) continue;
+      const data = snap.data() || {};
+      const found = String(
+        data.lastActiveSubscriptionId ||
+        data.activeSubscriptionId ||
+        data.latestDeviceId ||
+        ""
+      ).trim();
+      if (found) return found;
+    } catch (_err) {
+      // Try next candidate doc ID
+    }
+  }
+  return "";
 }
 
 // Track the user's LAST active browser/device on Firebase Auth login & OneSignal subscription changes.
@@ -710,6 +737,7 @@ const NoteVaultBackend = {
   handleApiGet: backend.handleApiGet,
   handleApiPost: handleApiPostWithAuth,
   saveActiveSubscriptionId,
+  getLastActiveSubscriptionId,
   signUpWithEmail,
   resendVerificationEmail,
   signInWithEmail,
@@ -739,6 +767,7 @@ export {
   auth,
   testConnection,
   saveActiveSubscriptionId,
+  getLastActiveSubscriptionId,
   signUpWithEmail,
   resendVerificationEmail,
   signInWithEmail,

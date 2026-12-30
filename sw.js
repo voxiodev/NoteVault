@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v160";
+const CACHE_VERSION = "v161";
 const SHELL_CACHE = `sheetkeep-shell-${CACHE_VERSION}`;
 const STATIC_CACHE = `sheetkeep-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `sheetkeep-runtime-${CACHE_VERSION}`;
@@ -7,18 +7,18 @@ const ACTIVE_CACHES = [SHELL_CACHE, STATIC_CACHE, RUNTIME_CACHE];
 const RELATIVE_SHELL_ASSETS = [
   "./",
   "./index.html",
-  "./manifest.json?v=160",
-  "./css/tailwind.css?v=160",
-  "./css/style.css?v=160",
-  "./js/auth-session.js?v=160",
-  "./js/pwa.js?v=160",
-  "./js/workspace-utils.js?v=160",
-  "./js/note-backgrounds.js?v=160",
-  "./js/firebase-config.js?v=160",
-  "./js/firebase-backend-core.js?v=160",
-  "./js/firebase-store.js?v=160",
-  "./js/drive-upload.js?v=160",
-  "./js/script.js?v=160",
+  "./manifest.json?v=161",
+  "./css/tailwind.css?v=161",
+  "./css/style.css?v=161",
+  "./js/auth-session.js?v=161",
+  "./js/pwa.js?v=161",
+  "./js/workspace-utils.js?v=161",
+  "./js/note-backgrounds.js?v=161",
+  "./js/firebase-config.js?v=161",
+  "./js/firebase-backend-core.js?v=161",
+  "./js/firebase-store.js?v=161",
+  "./js/drive-upload.js?v=161",
+  "./js/script.js?v=161",
   "./apple-touch-icon.png",
   "./icons/notevault-icon.svg",
   "./icons/icon-192.png",
@@ -250,7 +250,7 @@ self.addEventListener("fetch", (event) => {
   // 2. Network-First for manifest.json so PWA name and icons stay fresh
   if (url.origin === self.location.origin && url.pathname.endsWith("/manifest.json")) {
     event.respondWith(
-      networkFirst(request, SHELL_CACHE, resolveScopeAsset("./manifest.json?v=160"), true)
+      networkFirst(request, SHELL_CACHE, resolveScopeAsset("./manifest.json?v=161"), true)
     );
     return;
   }

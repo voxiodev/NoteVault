@@ -706,7 +706,7 @@ async function ensureFirestoreBackend() {
     }
     return window.NoteVaultBackend;
   }
-  const mod = await import("./firebase-store.js?v=160");
+  const mod = await import("./firebase-store.js?v=161");
   const backend = (mod && (mod.NoteVaultBackend || mod.default)) || (typeof window !== "undefined" ? window.NoteVaultBackend : null);
   if (backend && backend.ready) {
     await backend.ready;
@@ -11582,44 +11582,48 @@ async function scheduleOneSignalReminderViaApi({ noteId, title, message, sendAft
       : null;
 
   const isoSendAfter = new Date(parsedMs).toISOString();
-  const hostname = typeof window !== "undefined" && window.location ? String(window.location.hostname || "") : "";
-  const explicitProxyUrl = typeof window !== "undefined" ? String(window.__ONE_SIGNAL_PROXY_URL || "") : "";
-  const endpoint =
-    window.SheetKeepUtils && typeof window.SheetKeepUtils.resolveOneSignalScheduleEndpoint === "function"
-      ? window.SheetKeepUtils.resolveOneSignalScheduleEndpoint(hostname, explicitProxyUrl)
-      : (/^https?:\/\//i.test(explicitProxyUrl.trim())
-          ? explicitProxyUrl.trim()
-          : (hostname.toLowerCase().endsWith(".github.io") ? "" : "./api/onesignal/notifications"));
+  const endpoint = "/api/schedule-notification";
 
-  if (!endpoint) {
-    const staticOutcome = {
-      ok: false,
-      status: 405,
-      code: "STATIC_HOST_NO_PROXY",
-      message: "Skipped relative POST on GitHub Pages to avoid Nginx 405. Deploy functions/index.js or set window.__ONE_SIGNAL_PROXY_URL to a server-side proxy."
-    };
-    console.warn("[OneSignal] " + staticOutcome.message, { noteId, sendAfter: isoSendAfter });
-    showOneSignalScheduleToast(staticOutcome);
-    return staticOutcome;
+  let targetSubscriptionId = "";
+  if (window.NoteVaultBackend && typeof window.NoteVaultBackend.getLastActiveSubscriptionId === "function") {
+    try {
+      targetSubscriptionId = await window.NoteVaultBackend.getLastActiveSubscriptionId({
+        userId: session.userId
+      });
+    } catch (_err) {
+      targetSubscriptionId = "";
+    }
+  }
+  if (!targetSubscriptionId) {
+    targetSubscriptionId = String(getOneSignalSubscriptionId() || (session && session.latestDeviceId) || "").trim();
   }
 
-  const isExternalProxy = /^https?:\/\//i.test(endpoint) && typeof window !== "undefined" && window.location && endpoint.indexOf(window.location.origin) !== 0;
+  if (!targetSubscriptionId) {
+    const missingSubOutcome = {
+      ok: false,
+      status: 409,
+      code: "SUBSCRIPTION_MISSING",
+      message: "No lastActiveSubscriptionId found for this account yet. Enable notifications first."
+    };
+    console.warn("[OneSignal] " + missingSubOutcome.message, { noteId, sendAfter: isoSendAfter });
+    showOneSignalScheduleToast(missingSubOutcome);
+    return missingSubOutcome;
+  }
 
   try {
-    const headers = { "Content-Type": "application/json" };
-    if (serverApiToken && !isExternalProxy) headers.Authorization = "Bearer " + serverApiToken;
     const response = await fetch(endpoint, {
       method: "POST",
-      headers,
-      credentials: isExternalProxy ? "omit" : "same-origin",
+      headers: {
+        "Content-Type": "application/json"
+      },
       body: JSON.stringify({
-        userId: session.userId,
-        sessionToken: session.sessionToken,
-        firebaseUid: fbUser && fbUser.uid ? String(fbUser.uid) : "",
-        noteId: String(noteId || ""),
+        subscriptionId: targetSubscriptionId,
         title: String(title || "Reminder"),
-        message: String(message || ""),
-        sendAfter: isoSendAfter
+        message: String(message || title || "Reminder"),
+        sendAfter: isoSendAfter,
+        noteId: String(noteId || ""),
+        userId: session.userId,
+        firebaseUid: fbUser && fbUser.uid ? String(fbUser.uid) : ""
       })
     });
     const rawText = await response.text().catch(() => "");
@@ -11630,12 +11634,12 @@ async function scheduleOneSignalReminderViaApi({ noteId, title, message, sendAft
       data = null;
     }
 
-    if (response.ok && data && data.success !== false) {
+    if (response.ok && data && data.success !== false && !(Array.isArray(data.errors) && data.errors.length > 0)) {
       const okOutcome = {
         ok: true,
         status: response.status,
         id: data.id || "",
-        subscriptionId: data.subscriptionId || "",
+        subscriptionId: data.subscriptionId || targetSubscriptionId,
         sendAfter: data.sendAfter || isoSendAfter,
         raw: data
       };
@@ -11647,13 +11651,9 @@ async function scheduleOneSignalReminderViaApi({ noteId, title, message, sendAft
     const isHtmlError = /<\s*html|<!doctype/i.test(rawText);
     const errMsg =
       (data && (data.message || (Array.isArray(data.errors) ? data.errors.join("; ") : ""))) ||
-      (response.status === 405
-        ? "Static host rejected POST with 405 Not Allowed. Deploy functions/index.js or set window.__ONE_SIGNAL_PROXY_URL."
-        : response.status === 404
-          ? "Endpoint " + endpoint + " returned 404."
-          : isHtmlError
-            ? ("HTTP " + response.status + " " + response.statusText)
-            : (rawText.slice(0, 180) || ("HTTP " + response.status + " " + response.statusText)));
+      (isHtmlError
+        ? ("HTTP " + response.status + " " + response.statusText)
+        : (rawText.slice(0, 180) || ("HTTP " + response.status + " " + response.statusText)));
 
     const failOutcome = {
       ok: false,
