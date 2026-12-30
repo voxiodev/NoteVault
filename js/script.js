@@ -196,7 +196,7 @@ function dismissNotification(id) {
 }
 
 const FORBIDDEN_UI_TERMS_RE =
-  /google\s*apps\s*script|apps\s*script|google\s*sheets?|spreadsheet|google\s*drive|\bdrive\b|onesignal|base64|database|subscription[_\s]*id|code\.gs|redeploy/i;
+  /google\s*apps\s*script|apps\s*script|google\s*sheets?|spreadsheet|google\s*drive|\bdrive\b|onesignal|base64|subscription[_\s]*id|code\.gs|redeploy/i;
 
 function sanitizeStealthText(text, fallback) {
   const raw = String(text === undefined || text === null ? "" : text).trim();
@@ -706,7 +706,7 @@ async function ensureFirestoreBackend() {
     }
     return window.NoteVaultBackend;
   }
-  const mod = await import("./firebase-store.js?v=156");
+  const mod = await import("./firebase-store.js?v=157");
   const backend = (mod && (mod.NoteVaultBackend || mod.default)) || (typeof window !== "undefined" ? window.NoteVaultBackend : null);
   if (backend && backend.ready) {
     await backend.ready;
@@ -718,9 +718,22 @@ async function ensureFirestoreBackend() {
 }
 
 function getReadableBackendErrorMessage(err, fallback) {
-  const raw = err && err.message ? String(err.message) : "";
-  if (/missing or insufficient permissions|permission-denied|permission_denied/i.test(raw)) {
+  const raw = err && err.message ? String(err.message).trim() : "";
+  const code = err && err.code ? String(err.code).trim() : "";
+  if (/missing or insufficient permissions|permission-denied|permission_denied/i.test(raw) || /permission-denied/i.test(code)) {
     return "Firestore permission denied. Open Firebase Console -> Firestore Database -> Rules for project notevault-250e4 and publish firestore.rules.";
+  }
+  if (/failed to fetch dynamically imported module|loading chunk/i.test(raw)) {
+    return "Could not load Firebase scripts. Check your internet connection or ad-blocker and refresh the page.";
+  }
+  if (code && raw) {
+    return `${fallback} (${code}: ${raw.slice(0, 140)})`;
+  }
+  if (code) {
+    return `${fallback} (${code})`;
+  }
+  if (raw && raw.length <= 200) {
+    return raw;
   }
   return fallback;
 }
@@ -5537,7 +5550,7 @@ async function handleGoogleAuthClick(activeBtnId) {
     const backend =
       window.NoteVaultBackend && typeof window.NoteVaultBackend.signInWithGooglePopup === "function"
         ? window.NoteVaultBackend
-        : await ensureFirebaseBackend();
+        : await ensureFirestoreBackend();
 
     if (!backend || typeof backend.signInWithGooglePopup !== "function") {
       showNoteVaultToast("error", "Google Sign-In is still loading. Please try again in a moment.");
@@ -5653,7 +5666,7 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
     const backend =
       window.NoteVaultBackend && typeof window.NoteVaultBackend.signInWithEmail === "function"
         ? window.NoteVaultBackend
-        : await ensureFirebaseBackend();
+        : await ensureFirestoreBackend();
     const latestDeviceId = await waitForOneSignalSubscriptionId(1800);
     const res =
       backend && typeof backend.signInWithEmail === "function"
@@ -5736,7 +5749,7 @@ document.getElementById("signup-form").addEventListener("submit", async (e) => {
     const backend =
       window.NoteVaultBackend && typeof window.NoteVaultBackend.signUpWithEmail === "function"
         ? window.NoteVaultBackend
-        : await ensureFirebaseBackend();
+        : await ensureFirestoreBackend();
     if (!backend || typeof backend.signUpWithEmail !== "function") {
       showNoteVaultToast("error", "Authentication service is still loading. Please try again.");
       return;
@@ -5788,7 +5801,7 @@ if (signupResendVerifyBtn) {
       const backend =
         window.NoteVaultBackend && typeof window.NoteVaultBackend.resendVerificationEmail === "function"
           ? window.NoteVaultBackend
-          : await ensureFirebaseBackend();
+          : await ensureFirestoreBackend();
       const res = await backend.resendVerificationEmail();
       showNoteVaultToast(
         res && res.success ? "success" : "error",
@@ -5842,7 +5855,7 @@ if (forgotFormEl) {
       const backend =
         window.NoteVaultBackend && typeof window.NoteVaultBackend.sendPasswordReset === "function"
           ? window.NoteVaultBackend
-          : await ensureFirebaseBackend();
+          : await ensureFirestoreBackend();
       const res = await backend.sendPasswordReset(email);
       if (res && res.success) {
         const sentPanel = document.getElementById("forgot-reset-sent-panel");
@@ -9116,7 +9129,7 @@ async function performVerifiedAccountDeletion(opts) {
     const backend =
       window.NoteVaultBackend && typeof window.NoteVaultBackend.reauthenticateAndDeleteAccount === "function"
         ? window.NoteVaultBackend
-        : await ensureFirebaseBackend();
+        : await ensureFirestoreBackend();
 
     const res = await backend.reauthenticateAndDeleteAccount({
       userId: activeUserId,
@@ -9151,7 +9164,7 @@ async function performVerifiedAccountDeletion(opts) {
     }
   } catch (err) {
     setDeleteAccountBusy(false, useGoogle);
-    notify("error", "Connection Error", "Unable to connect right now. Please try again.");
+    notify("error", "Account Deletion Error", getReadableBackendErrorMessage(err, "Unable to connect right now. Please try again."));
   }
 }
 
@@ -10179,7 +10192,7 @@ async function requestProfileEmailChangeLink(newEmail) {
     const backend =
       window.NoteVaultBackend && typeof window.NoteVaultBackend.requestProfileEmailChange === "function"
         ? window.NoteVaultBackend
-        : await ensureFirebaseBackend();
+        : await ensureFirestoreBackend();
     const res = await backend.requestProfileEmailChange(newEmail);
     if (res && res.success) {
       const notice = document.getElementById("profile-email-link-notice");
@@ -10196,7 +10209,7 @@ async function requestProfileEmailChangeLink(newEmail) {
     notify("error", "Could Not Update Email", (res && res.message) || "Unable to send email confirmation link right now.");
     return false;
   } catch (err) {
-    notify("error", "Network Error", "Unable to send confirmation link right now. Please try again.");
+    notify("error", "Email Change Error", getReadableBackendErrorMessage(err, "Unable to send confirmation link right now. Please try again."));
     return false;
   }
 }

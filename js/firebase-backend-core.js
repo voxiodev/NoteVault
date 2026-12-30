@@ -389,7 +389,8 @@ function classifyBackendError(err) {
 }
 
 export function mapFirebaseAuthErrorMessage(err) {
-  const code = String((err && err.code) || "").trim().toLowerCase();
+  const rawCode = String((err && err.code) || "").trim();
+  const code = rawCode.toLowerCase();
   if (code === "auth/popup-closed-by-user") {
     return "Google sign-in popup was closed before finishing. Please try again.";
   }
@@ -400,16 +401,28 @@ export function mapFirebaseAuthErrorMessage(err) {
     return "Google sign-in popup was blocked by your browser. Please allow popups for this site and try again.";
   }
   if (code === "auth/unauthorized-domain") {
-    return "This website domain is not authorized in Firebase Authentication. Add it under Authentication -> Settings -> Authorized domains.";
+    return "This website domain is not authorized in Firebase Authentication. Add it under Authentication -> Settings -> Authorized domains (auth/unauthorized-domain).";
   }
   if (code === "auth/operation-not-allowed") {
-    return "This sign-in method is not enabled in Firebase Authentication yet. Enable it under Sign-in method in Firebase Console.";
+    return "This sign-in method is not enabled in Firebase Authentication yet. Enable it under Sign-in method in Firebase Console (auth/operation-not-allowed).";
+  }
+  if (code === "auth/admin-restricted-operation") {
+    return "This authentication operation is disabled in Firebase Console. Check Authentication -> Sign-in method (auth/admin-restricted-operation).";
+  }
+  if (code === "auth/configuration-not-found") {
+    return "Firebase Authentication is not configured for project notevault-250e4 yet. Open Firebase Console -> Authentication and click Get Started (auth/configuration-not-found).";
+  }
+  if (code === "auth/invalid-api-key" || code === "auth/api-key-not-valid" || code.startsWith("auth/api-key-not-valid")) {
+    return "Firebase API key is invalid or restricted. Check your web app credentials in js/firebase-config.js and API key referrer restrictions (auth/invalid-api-key).";
+  }
+  if (code === "auth/app-not-authorized") {
+    return "This app is not authorized to use Firebase Authentication for project notevault-250e4 (auth/app-not-authorized).";
   }
   if (code === "auth/network-request-failed") {
-    return "Network error while contacting Firebase Authentication. Please check your internet connection and try again.";
+    return "Network error while contacting Firebase Authentication. Please check your internet connection and try again (auth/network-request-failed).";
   }
   if (code === "auth/account-exists-with-different-credential") {
-    return "An account already exists with this email using a different sign-in method.";
+    return "An account already exists with this email using a different sign-in method (auth/account-exists-with-different-credential).";
   }
   if (code === "auth/email-already-in-use") {
     return "Email already registered! Please log in or reset your password.";
@@ -417,23 +430,26 @@ export function mapFirebaseAuthErrorMessage(err) {
   if (code === "auth/invalid-email") {
     return "Please enter a valid email address.";
   }
+  if (code === "auth/missing-email") {
+    return "Please enter your email address.";
+  }
   if (code === "auth/weak-password") {
     return "Password must be at least 6 characters long.";
   }
   if (code === "auth/user-not-found") {
-    return "No account found with this email address.";
+    return "No account found with this email address (auth/user-not-found).";
   }
-  if (code === "auth/wrong-password" || code === "auth/invalid-credential") {
-    return "Invalid email or password.";
+  if (code === "auth/wrong-password" || code === "auth/invalid-credential" || code === "auth/invalid-login-credentials") {
+    return `Invalid email or password (${rawCode || "auth/invalid-credential"}).`;
   }
   if (code === "auth/user-disabled") {
-    return "This account has been disabled. Please contact support.";
+    return "This account has been disabled. Please contact support (auth/user-disabled).";
   }
   if (code === "auth/requires-recent-login") {
     return "For security, please sign in again and retry this action.";
   }
   if (code === "auth/too-many-requests") {
-    return "Too many attempts. Please wait a moment and try again.";
+    return "Too many attempts. Please wait a moment and try again (auth/too-many-requests).";
   }
   if (code === "auth/missing-password") {
     return "Please enter your current password.";
@@ -441,8 +457,25 @@ export function mapFirebaseAuthErrorMessage(err) {
   if (code === "auth/user-mismatch") {
     return "Please sign in with the same account you are trying to verify.";
   }
+  if (code === "auth/web-storage-unsupported") {
+    return "Browser storage is blocked or unsupported. Enable cookies/localStorage and try again (auth/web-storage-unsupported).";
+  }
+  if (code === "auth/quota-exceeded") {
+    return "Firebase Authentication quota exceeded. Please try again later (auth/quota-exceeded).";
+  }
+  if (code === "auth/timeout") {
+    return "Firebase Authentication request timed out. Please try again (auth/timeout).";
+  }
+  if (code === "auth/internal-error") {
+    return "Firebase Authentication encountered an internal error. Check Firebase Console status and authorized domains (auth/internal-error).";
+  }
   const msg = err && err.message ? String(err.message).trim() : "";
-  if (msg && !/firebase:/i.test(msg) && msg.length <= 160) return msg;
+  if (rawCode) {
+    return msg && msg.length <= 180
+      ? `Authentication failed (${rawCode}): ${msg}`
+      : `Authentication failed (${rawCode}). Please try again.`;
+  }
+  if (msg && msg.length <= 180) return msg;
   return "Authentication failed. Please try again.";
 }
 

@@ -44,12 +44,12 @@ import {
   signOut
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 
-import { FIREBASE_CONFIG } from "./firebase-config.js?v=156";
+import { FIREBASE_CONFIG } from "./firebase-config.js?v=157";
 import {
   createFirestoreBackend,
   mapFirebaseAuthErrorMessage,
   mapGoogleAuthErrorMessage
-} from "./firebase-backend-core.js?v=156";
+} from "./firebase-backend-core.js?v=157";
 
 const OperationType = {
   CREATE: "create",
@@ -69,6 +69,19 @@ function handleFirestoreError(error, operationType, path) {
   console.error("Firestore Error:", JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
 }
+
+function validateFirebaseConfig(cfg) {
+  const requiredKeys = ["apiKey", "authDomain", "projectId", "storageBucket", "messagingSenderId", "appId"];
+  const missing = requiredKeys.filter((key) => {
+    const val = cfg && typeof cfg[key] === "string" ? cfg[key].trim() : "";
+    return !val || /^YOUR_/i.test(val);
+  });
+  if (missing.length > 0) {
+    throw new Error(`Invalid Firebase configuration in js/firebase-config.js: missing ${missing.join(", ")}.`);
+  }
+}
+
+validateFirebaseConfig(FIREBASE_CONFIG);
 
 const existingApp = getApps().find((a) => a.name === "notevault");
 const firebaseApp = existingApp || initializeApp(FIREBASE_CONFIG, "notevault");
@@ -313,6 +326,7 @@ async function signInWithEmail(options = {}) {
   }
 
   // Try Firebase Authentication first when the user enters an email address
+  let firebaseAuthErr = null;
   if (identifier.includes("@")) {
     try {
       const credential = await signInWithEmailAndPassword(auth, identifier, password);
@@ -331,12 +345,14 @@ async function signInWithEmail(options = {}) {
         });
       }
     } catch (err) {
+      firebaseAuthErr = err;
       const code = String((err && err.code) || "").trim().toLowerCase();
       // Fallback to legacy Firestore password hash check for migrated accounts
       // that haven't been created in Firebase Authentication yet.
       if (
         code !== "auth/user-not-found" &&
         code !== "auth/invalid-credential" &&
+        code !== "auth/invalid-login-credentials" &&
         code !== "auth/wrong-password"
       ) {
         return {
@@ -357,6 +373,18 @@ async function signInWithEmail(options = {}) {
     latestDeviceId: resolvedSubId,
     subscriptionId: resolvedSubId
   });
+  if (
+    legacyRes &&
+    !legacyRes.success &&
+    legacyRes.code === "INVALID_CREDENTIALS" &&
+    firebaseAuthErr
+  ) {
+    return {
+      success: false,
+      code: (firebaseAuthErr && firebaseAuthErr.code) || legacyRes.code,
+      message: mapFirebaseAuthErrorMessage(firebaseAuthErr)
+    };
+  }
   return legacyRes;
 }
 

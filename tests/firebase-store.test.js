@@ -470,6 +470,17 @@ test("mapFirebaseAuthErrorMessage produces clear messages for Firebase Auth erro
   assert.match(map({ code: "auth/unauthorized-domain" }), /authorized domains/i);
   assert.match(map({ code: "auth/operation-not-allowed" }), /not enabled/i);
   assert.match(map({ code: "auth/network-request-failed" }), /network/i);
+  assert.match(map({ code: "auth/invalid-api-key" }), /api key/i);
+  assert.match(map({ code: "auth/configuration-not-found" }), /not configured/i);
+  assert.match(map({ code: "auth/app-not-authorized" }), /not authorized/i);
+  assert.match(map({ code: "auth/admin-restricted-operation" }), /disabled/i);
+  assert.match(map({ code: "auth/invalid-login-credentials" }), /auth\/invalid-login-credentials/i);
+  assert.match(map({ code: "auth/internal-error" }), /internal error/i);
+  assert.match(map({ code: "auth/web-storage-unsupported" }), /storage/i);
+  assert.match(
+    map({ code: "auth/custom-test-code", message: "Firebase: Error (auth/custom-test-code)." }),
+    /auth\/custom-test-code/
+  );
 });
 
 test("Firestore permission-denied errors are returned cleanly as FIRESTORE_PERMISSION_DENIED", async () => {

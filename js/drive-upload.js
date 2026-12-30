@@ -1,9 +1,10 @@
 // Google Drive Integration for NoteVault (Firebase Auth + Client-Side Drive API v3)
 // Access tokens are kept strictly in memory and cleared on sign-out.
+import { FIREBASE_CONFIG, FIREBASE_SDK_VERSION, DRIVE_FOLDER_ID } from "./firebase-config.js?v=157";
 
+const DEFAULT_DRIVE_FOLDER_ID = DRIVE_FOLDER_ID || "1xcUgdz01v8DIcY06N9hNgMhEEb4jte_H";
 const DEFAULT_DRIVE_FOLDER_URL =
-  "https://drive.google.com/drive/folders/1xcUgdz01v8DIcY06N9hNgMhEEb4jte_H?usp=drive_link";
-const DEFAULT_DRIVE_FOLDER_ID = "1xcUgdz01v8DIcY06N9hNgMhEEb4jte_H";
+  `https://drive.google.com/drive/folders/${DEFAULT_DRIVE_FOLDER_ID}?usp=drive_link`;
 const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive";
 
 let firebaseApp = null;
@@ -72,18 +73,18 @@ async function ensureInitialized() {
 
   initPromise = (async () => {
     try {
-      const cfgRes = await fetch("./firebase-applet-config.json", { cache: "no-cache" });
-      if (!cfgRes.ok) return false;
-      const firebaseConfig = await cfgRes.json();
-      if (!firebaseConfig || !firebaseConfig.apiKey || !firebaseConfig.projectId) {
+      if (!FIREBASE_CONFIG || !FIREBASE_CONFIG.apiKey || !FIREBASE_CONFIG.projectId) {
+        console.warn("Google Drive auth init skipped: FIREBASE_CONFIG is incomplete in js/firebase-config.js.");
         return false;
       }
 
-      const appModule = await import("https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js");
-      authMod = await import("https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js");
+      const sdkVersion = FIREBASE_SDK_VERSION || "13.5.1";
+      const appModule = await import(`https://www.gstatic.com/firebasejs/${sdkVersion}/firebase-app.js`);
+      authMod = await import(`https://www.gstatic.com/firebasejs/${sdkVersion}/firebase-auth.js`);
 
-      const existing = typeof appModule.getApps === "function" ? appModule.getApps() : [];
-      firebaseApp = existing.length > 0 ? existing[0] : appModule.initializeApp(firebaseConfig);
+      const existingApps = typeof appModule.getApps === "function" ? appModule.getApps() : [];
+      const existingDriveApp = existingApps.find((a) => a && a.name === "notevault-drive");
+      firebaseApp = existingDriveApp || appModule.initializeApp(FIREBASE_CONFIG, "notevault-drive");
       firebaseAuth = authMod.getAuth(firebaseApp);
 
       googleProvider = new authMod.GoogleAuthProvider();
