@@ -1112,5 +1112,48 @@ test("remove_avatar permanently clears legacy avatarURL fields, returns Drive fi
   assert.equal(afterUploadFetch.avatarUrl, "https://lh3.googleusercontent.com/d/9NewDriveAvatarFileId123");
   assert.equal(afterUploadFetch.avatarDriveFileId, "9NewDriveAvatarFileId123");
   assert.equal(afterUploadFetch.avatarRemoved, false);
+
+  // Direct Firestore avatarData upload keeps avatarUrl empty (<= 512 rule) and syncs cleanly across sessions
+  const sampleDataImg = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/";
+  const setDataRes = await backend.handleApiPost({
+    action: "set_avatar",
+    userId: "USR_AVATAR_LEG",
+    sessionToken: reloginGoogle.data.sessionToken,
+    avatarData: sampleDataImg
+  });
+  assert.equal(setDataRes.success, true);
+  assert.equal(setDataRes.data.avatarUrl, sampleDataImg);
+  assert.equal(setDataRes.data.avatarDriveFileId, "");
+  assert.equal(setDataRes.data.avatarRemoved, false);
+
+  const rawAfterData = store.collections.get("users").get("USR_AVATAR_LEG");
+  assert.equal(rawAfterData.avatarUrl, "");
+  assert.equal(rawAfterData.avatarData, sampleDataImg);
+
+  const fetchAfterData = await backend.handleApiGet({
+    action: "fetch",
+    userId: "USR_AVATAR_LEG",
+    sessionToken: reloginGoogle.data.sessionToken
+  });
+  assert.equal(fetchAfterData.avatarUrl, sampleDataImg);
+
+  const checkAfterData = await backend.handleApiGet({
+    action: "check_session",
+    userId: "USR_AVATAR_LEG",
+    sessionToken: reloginGoogle.data.sessionToken
+  });
+  assert.equal(checkAfterData.data.avatarUrl, sampleDataImg);
+
+  // Deleting clears avatarData permanently too
+  const removeDataRes = await backend.handleApiPost({
+    action: "remove_avatar",
+    userId: "USR_AVATAR_LEG",
+    sessionToken: reloginGoogle.data.sessionToken
+  });
+  assert.equal(removeDataRes.success, true);
+  const rawAfterRemoveData = store.collections.get("users").get("USR_AVATAR_LEG");
+  assert.equal(rawAfterRemoveData.avatarData, "");
+  assert.equal(rawAfterRemoveData.avatarRemoved, true);
 });
+
 

@@ -611,6 +611,19 @@ function extractAvatarDriveFileId(input) {
   return "";
 }
 
+function sanitizeSafeAvatarDataUrl(input) {
+  const raw = String(input || "").trim();
+  if (!raw || raw.length > 180000) return "";
+  if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(raw)) {
+    return raw.replace(/\s+/g, "");
+  }
+  return "";
+}
+
+function sanitizeAvatarFieldValue(input) {
+  return sanitizeSafeHttpsUrl(input) || sanitizeSafeAvatarDataUrl(input);
+}
+
 export function normalizeUserData(docId, data) {
   const u = data && typeof data === "object" ? data : {};
   const userId = cleanLegacyString(u.userId || u.userID || docId);
@@ -621,10 +634,12 @@ export function normalizeUserData(docId, data) {
   const rawAvatarCandidate = cleanLegacyString(
     u.avatarUrl || u.avatarURL || u.avatar_url || u.photoURL || u.photoUrl
   );
-  const avatarUrl = avatarRemoved ? "" : sanitizeSafeHttpsUrl(rawAvatarCandidate);
-  const avatarDriveFileId = avatarRemoved
+  const safeHttpsAvatar = avatarRemoved ? "" : sanitizeSafeHttpsUrl(rawAvatarCandidate);
+  const avatarData = avatarRemoved ? "" : sanitizeSafeAvatarDataUrl(u.avatarData);
+  const avatarUrl = avatarRemoved ? "" : (safeHttpsAvatar || avatarData);
+  const avatarDriveFileId = avatarRemoved || !safeHttpsAvatar
     ? ""
-    : cleanLegacyString(u.avatarDriveFileId || u.avatarFileId || extractAvatarDriveFileId(avatarUrl));
+    : cleanLegacyString(u.avatarDriveFileId || u.avatarFileId || extractAvatarDriveFileId(safeHttpsAvatar));
   const lastDeviceId = cleanLegacyString(u.lastDeviceId || u.latestDeviceId || u.latestDeviceID);
   const theme = String(u.theme || "").trim().toLowerCase() === "light" ? "light" : "dark";
   return {
@@ -634,6 +649,7 @@ export function normalizeUserData(docId, data) {
     email,
     username,
     avatarUrl,
+    avatarData,
     avatarDriveFileId,
     avatarRemoved,
     lastDeviceId,
@@ -1030,7 +1046,8 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
           email,
           username: resolvedUsername,
           passwordHash: resolvedPasswordHash,
-          avatarUrl: normExisting.avatarUrl,
+          avatarUrl: sanitizeSafeHttpsUrl(normExisting.avatarUrl),
+          avatarData: normExisting.avatarRemoved ? "" : (normExisting.avatarData || ""),
           avatarRemoved: Boolean(normExisting.avatarRemoved),
           avatarDriveFileId: normExisting.avatarDriveFileId || "",
           theme: normExisting.theme,
@@ -1161,7 +1178,8 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
           email,
           username: resolvedUsername,
           passwordHash: resolvedPasswordHash,
-          avatarUrl: normExisting.avatarUrl,
+          avatarUrl: sanitizeSafeHttpsUrl(normExisting.avatarUrl),
+          avatarData: normExisting.avatarRemoved ? "" : (normExisting.avatarData || ""),
           avatarRemoved: Boolean(normExisting.avatarRemoved),
           avatarDriveFileId: normExisting.avatarDriveFileId || "",
           theme: normExisting.theme,
@@ -1327,7 +1345,8 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
         loginLockedUntilMs: 0,
         lastDeviceId: nextLastDeviceId,
         latestDeviceId: nextLastDeviceId,
-        avatarUrl: normUser.avatarUrl,
+        avatarUrl: sanitizeSafeHttpsUrl(normUser.avatarUrl),
+        avatarData: normUser.avatarRemoved ? "" : (normUser.avatarData || ""),
         avatarRemoved: Boolean(normUser.avatarRemoved),
         avatarDriveFileId: normUser.avatarDriveFileId || "",
         updatedAt: formatIST(new Date(now))
@@ -1420,7 +1439,8 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
           email,
           username: resolvedUsername,
           passwordHash: resolvedPasswordHash,
-          avatarUrl: resolvedAvatarUrl,
+          avatarUrl: sanitizeSafeHttpsUrl(resolvedAvatarUrl),
+          avatarData: normExisting.avatarRemoved ? "" : (normExisting.avatarData || ""),
           avatarRemoved: Boolean(normExisting.avatarRemoved),
           avatarDriveFileId: resolvedAvatarDriveFileId,
           theme: normExisting.theme,
@@ -1522,7 +1542,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
           fullName: String(u.fullName || "User"),
           email: String(u.email || ""),
           username: String(u.username || ""),
-          avatarUrl: sanitizeSafeHttpsUrl(u.avatarUrl),
+          avatarUrl: sanitizeAvatarFieldValue(u.avatarUrl),
           avatarRemoved: Boolean(u.avatarRemoved),
           avatarDriveFileId: u.avatarDriveFileId || "",
           theme: u.theme === "light" ? "light" : "dark",
@@ -1602,7 +1622,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
           fullName,
           email: String(u.email || ""),
           username: resolvedUsername,
-          avatarUrl: sanitizeSafeHttpsUrl(u.avatarUrl),
+          avatarUrl: sanitizeAvatarFieldValue(u.avatarUrl),
           avatarRemoved: Boolean(u.avatarRemoved),
           avatarDriveFileId: u.avatarDriveFileId || "",
           theme: u.theme === "light" ? "light" : "dark"
@@ -1647,7 +1667,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
           fullName: resolvedName,
           email: newEmail,
           username: String(userDoc.data.username || ""),
-          avatarUrl: sanitizeSafeHttpsUrl(userDoc.data.avatarUrl),
+          avatarUrl: sanitizeAvatarFieldValue(userDoc.data.avatarUrl),
           avatarRemoved: Boolean(userDoc.data.avatarRemoved),
           avatarDriveFileId: userDoc.data.avatarDriveFileId || "",
           theme: userDoc.data.theme === "light" ? "light" : "dark",
@@ -1780,22 +1800,49 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
       const check = await requireValidSession(params.userId, params.sessionToken);
       if (!check.ok) return check.response;
 
-      const avatarUrl = sanitizeSafeHttpsUrl(params.avatarUrl);
-      if (!avatarUrl || avatarUrl.length > 512) {
+      const rawData = sanitizeSafeAvatarDataUrl(params.avatarData);
+      const rawUrl = sanitizeSafeHttpsUrl(params.avatarUrl);
+
+      if (rawData) {
+        await firestoreOps.updateDocById("users", check.userDoc.id, {
+          avatarUrl: "",
+          avatarURL: "",
+          avatar_url: "",
+          photoURL: "",
+          photoUrl: "",
+          avatarData: rawData,
+          avatarDriveFileId: "",
+          avatarFileId: "",
+          avatarRemoved: false,
+          updatedAt: formatIST(new Date(nowFn()))
+        });
+        return {
+          success: true,
+          message: "Profile photo updated.",
+          data: {
+            avatarUrl: rawData,
+            avatarDriveFileId: "",
+            avatarRemoved: false
+          }
+        };
+      }
+
+      if (!rawUrl || rawUrl.length > 512) {
         return {
           success: false,
           code: "INVALID_AVATAR_URL",
-          message: "Please provide a valid profile photo URL."
+          message: "Please provide a valid profile photo URL or image."
         };
       }
       const avatarDriveFileId = cleanLegacyString(
-        params.avatarDriveFileId || params.fileId || extractAvatarDriveFileId(avatarUrl)
+        params.avatarDriveFileId || params.fileId || extractAvatarDriveFileId(rawUrl)
       );
 
       await firestoreOps.updateDocById("users", check.userDoc.id, {
-        avatarUrl,
-        avatarURL: avatarUrl,
-        avatar_url: avatarUrl,
+        avatarUrl: rawUrl,
+        avatarURL: rawUrl,
+        avatar_url: rawUrl,
+        avatarData: "",
         avatarDriveFileId,
         avatarFileId: avatarDriveFileId,
         avatarRemoved: false,
@@ -1806,7 +1853,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
         success: true,
         message: "Profile photo updated.",
         data: {
-          avatarUrl,
+          avatarUrl: rawUrl,
           avatarDriveFileId,
           avatarRemoved: false
         }
@@ -1835,6 +1882,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
         avatar_url: "",
         photoURL: "",
         photoUrl: "",
+        avatarData: "",
         avatarDriveFileId: "",
         avatarFileId: "",
         avatarRemoved: true,

@@ -228,25 +228,29 @@ async function uploadFileToDrive(fileOrBlob, options) {
   );
   const mimeType = fileOrBlob.type || opts.mimeType || "application/octet-stream";
 
-  const metadata = {
-    name: fileName,
-    mimeType,
-    parents: [folderId]
-  };
-  const boundary = "sheetkeep_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 9);
-  const body = createDriveMultipartBody(metadata, fileOrBlob, boundary);
-
   const url =
     "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,mimeType,size,webViewLink,webContentLink,thumbnailLink";
 
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": `multipart/related; boundary=${boundary}`
-    },
-    body
-  });
+  const sendUpload = async (includeParent) => {
+    const metadata = includeParent
+      ? { name: fileName, mimeType, parents: [folderId] }
+      : { name: fileName, mimeType };
+    const boundary = "sheetkeep_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 9);
+    const body = createDriveMultipartBody(metadata, fileOrBlob, boundary);
+    return fetch(url, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": `multipart/related; boundary=${boundary}`
+      },
+      body
+    });
+  };
+
+  let res = await sendUpload(Boolean(folderId));
+  if ((res.status === 403 || res.status === 404) && folderId) {
+    res = await sendUpload(false);
+  }
 
   if (res.status === 401) {
     cachedAccessToken = null;
@@ -269,6 +273,23 @@ async function uploadFileToDrive(fileOrBlob, options) {
   }
 
   const data = await res.json();
+  if (opts.makePublic && data && data.id) {
+    try {
+      await fetch(
+        "https://www.googleapis.com/drive/v3/files/" +
+          encodeURIComponent(data.id) +
+          "/permissions?supportsAllDrives=true",
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({ role: "reader", type: "anyone" })
+        }
+      );
+    } catch (_permErr) {}
+  }
   if (fileOrBlob.type && fileOrBlob.type.startsWith("image/") && data && data.id) {
     try {
       const objUrl = URL.createObjectURL(fileOrBlob);

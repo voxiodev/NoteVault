@@ -13,7 +13,12 @@ const AUTH_STORAGE_KEY = "sheetkeep_auth_session";
     const username = String(input.username || "").trim().replace(/^@+/, "").toLowerCase().slice(0, 30);
     const theme = String(input.theme || "").trim().toLowerCase() === "light" ? "light" : "dark";
     const rawAvatar = String(input.avatarUrl || "").trim();
-    const avatarUrl = /^https:\/\/[^\s]+$/i.test(rawAvatar) && rawAvatar.length <= 512 ? rawAvatar : "";
+    const isSafeHttps = /^https:\/\/[^\s]+$/i.test(rawAvatar) && rawAvatar.length <= 512;
+    const isSafeDataImg =
+      /^data:image\/(jpeg|jpg|png|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(rawAvatar) &&
+      rawAvatar.length <= 180000;
+    const avatarRemoved = input.avatarRemoved === true;
+    const avatarUrl = avatarRemoved ? "" : (isSafeHttps || isSafeDataImg ? rawAvatar : "");
     const savedAt = Number(input.savedAt) > 0 ? Number(input.savedAt) : Date.now();
     return {
       userId,
@@ -23,6 +28,7 @@ const AUTH_STORAGE_KEY = "sheetkeep_auth_session";
       sessionToken,
       theme,
       avatarUrl,
+      avatarRemoved,
       savedAt
     };
   }

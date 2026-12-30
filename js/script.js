@@ -1,7 +1,7 @@
 // =========================================================================
 // NoteVault Client — Firebase Authentication + Cloud Firestore
 // =========================================================================
-import SheetKeepAuth from "./auth-session.js?v=160";
+import SheetKeepAuth from "./auth-session.js?v=165";
 import SheetKeepPWA from "./pwa.js?v=160";
 import SheetKeepUtils from "./workspace-utils.js?v=162";
 import SheetKeepThemes from "./note-backgrounds.js?v=160";
@@ -744,7 +744,7 @@ async function ensureFirestoreBackend() {
     }
     return window.NoteVaultBackend;
   }
-  const mod = await import("./firebase-store.js?v=164");
+  const mod = await import("./firebase-store.js?v=165");
   const backend = (mod && (mod.NoteVaultBackend || mod.default)) || (typeof window !== "undefined" ? window.NoteVaultBackend : null);
   if (backend && backend.ready) {
     await backend.ready;
@@ -9805,6 +9805,43 @@ function dataUrlToBlob(dataUrl, fallbackMime) {
   return new Blob([bytes], { type: mime });
 }
 
+function buildCompactAvatarDataUrl(sourceDataUrl, maxSize = 256, maxChars = 120000) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth || img.width || maxSize;
+        const h = img.naturalHeight || img.height || maxSize;
+        const scale = Math.min(1, maxSize / Math.max(w, h));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(64, Math.round(w * scale));
+        canvas.height = Math.max(64, Math.round(h * scale));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(sourceDataUrl);
+          return;
+        }
+        ctx.fillStyle = isLightMode() ? "#FFFFFF" : "#151B2B";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const qualities = [0.82, 0.72, 0.6, 0.48];
+        let out = "";
+        for (const q of qualities) {
+          out = canvas.toDataURL("image/jpeg", q);
+          if (out.length <= maxChars) break;
+        }
+        resolve(out);
+      } catch (err) {
+        reject(err);
+      }
+    };
+    img.onerror = () => reject(new Error("Could not process this image."));
+    img.src = sourceDataUrl;
+  });
+}
+
 async function saveCroppedAvatar() {
   if (!session || avatarCropState.uploading) return;
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
@@ -9813,7 +9850,7 @@ async function saveCroppedAvatar() {
   }
   setAvatarCropBusy(true);
   if (profileAvatarBtn) profileAvatarBtn.disabled = true;
-  notify("info", "Uploading...", "Updating your profile photo.", 2500);
+  notify("info", "Saving...", "Updating your profile photo.", 2500);
   try {
     const prevPrefs = loadProfilePrefs(session.userId);
     const prevDriveFileId = getAvatarDriveFileIdCandidate(
@@ -9824,37 +9861,57 @@ async function saveCroppedAvatar() {
     let avatarUrl = "";
     let nextDriveFileId = "";
 
-    if (
+    const hasActiveDriveToken = Boolean(
       window.SheetKeepDrive &&
-      typeof window.SheetKeepDrive.uploadFileToDrive === "function"
-    ) {
-      const blob = dataUrlToBlob(cropped.dataUrl, cropped.mimeType || "image/jpeg");
-      const driveUploaded = await window.SheetKeepDrive.uploadFileToDrive(blob, {
-        name: cropped.name || "profile-photo.jpg",
-        mimeType: "image/jpeg"
-      });
-      nextDriveFileId = String((driveUploaded && driveUploaded.driveFileId) || "").trim();
-      if (!nextDriveFileId) {
-        throw new Error("Could not save profile photo to cloud storage.");
+        typeof window.SheetKeepDrive.uploadFileToDrive === "function" &&
+        typeof window.SheetKeepDrive.getAccessToken === "function" &&
+        window.SheetKeepDrive.getAccessToken()
+    );
+
+    if (hasActiveDriveToken) {
+      try {
+        const blob = dataUrlToBlob(cropped.dataUrl, cropped.mimeType || "image/jpeg");
+        const driveUploaded = await window.SheetKeepDrive.uploadFileToDrive(blob, {
+          name: cropped.name || "profile-photo.jpg",
+          mimeType: "image/jpeg",
+          makePublic: true
+        });
+        const uploadedId = String((driveUploaded && driveUploaded.driveFileId) || "").trim();
+        if (uploadedId) {
+          const driveUrl =
+            window.SheetKeepUtils && typeof window.SheetKeepUtils.buildPermanentMediaUrl === "function"
+              ? window.SheetKeepUtils.buildPermanentMediaUrl(uploadedId, "image")
+              : `https://lh3.googleusercontent.com/d/${encodeURIComponent(uploadedId)}`;
+          const saveDriveRes = await apiPost({
+            action: "set_avatar",
+            userId: session.userId,
+            sessionToken: session.sessionToken,
+            avatarUrl: driveUrl,
+            avatarDriveFileId: uploadedId
+          });
+          if (saveDriveRes && saveDriveRes.success) {
+            avatarUrl = driveUrl;
+            nextDriveFileId = uploadedId;
+          }
+        }
+      } catch (driveErr) {
+        console.warn("[AvatarUpload] Cloud upload failed, using direct sync fallback:", driveErr);
       }
-      avatarUrl =
-        window.SheetKeepUtils && typeof window.SheetKeepUtils.buildPermanentMediaUrl === "function"
-          ? window.SheetKeepUtils.buildPermanentMediaUrl(nextDriveFileId, "image")
-          : `https://lh3.googleusercontent.com/d/${encodeURIComponent(nextDriveFileId)}`;
+    }
+
+    if (!avatarUrl) {
+      const compactDataUrl = await buildCompactAvatarDataUrl(cropped.dataUrl, 256, 120000);
       const saveRes = await apiPost({
         action: "set_avatar",
         userId: session.userId,
         sessionToken: session.sessionToken,
-        avatarUrl,
-        avatarDriveFileId: nextDriveFileId
+        avatarData: compactDataUrl
       });
       if (!saveRes || !saveRes.success) {
         throw new Error((saveRes && saveRes.message) || "Could not update profile photo.");
       }
-    } else {
-      const uploaded = await uploadCompressedImageToBackend(cropped, "avatar");
-      avatarUrl = uploaded.avatarUrl || uploaded.url;
-      nextDriveFileId = getAvatarDriveFileIdCandidate(avatarUrl, uploaded.driveFileId || uploaded.fileId || "");
+      avatarUrl = (saveRes.data && saveRes.data.avatarUrl) || compactDataUrl;
+      nextDriveFileId = "";
     }
 
     avatarMutationEpoch += 1;
@@ -9885,30 +9942,9 @@ async function saveCroppedAvatar() {
     }
     notify("success", "Saved successfully!", "Your profile photo has been updated.");
   } catch (err) {
-    const errCode = err && err.code ? String(err.code) : "";
+    console.error("[AvatarUpload] Failed to upload avatar:", err);
     setAvatarCropBusy(false);
-    if (errCode === "auth/unauthorized-domain") {
-      const host = (typeof window !== "undefined" && window.location && window.location.hostname) || "this domain";
-      console.warn(`[AvatarUpload] Cloud upload unavailable on unauthorized domain: ${host}`);
-      notify(
-        "info",
-        "Upload Unavailable Here",
-        `Photo upload requires an authorized domain. Please upload from the live site or authorize ${host}.`
-      );
-    } else if (
-      errCode === "auth/popup-closed-by-user" ||
-      errCode === "auth/cancelled-popup-request" ||
-      errCode === "auth/popup-blocked"
-    ) {
-      console.warn("[AvatarUpload] Sign-in cancelled or blocked:", errCode);
-      notify("info", "Upload Cancelled", (err && err.message) || "Sign-in was not completed.");
-    } else if (errCode === "UPLOAD_UNAVAILABLE") {
-      console.warn("[AvatarUpload] Upload unavailable:", err && err.message);
-      notify("info", "Upload Unavailable", (err && err.message) || "Photo upload is currently unavailable.");
-    } else {
-      console.error("[AvatarUpload] Failed to upload avatar:", err);
-      notify("error", "Upload Failed", (err && err.message) || "Something went wrong. Please try again.");
-    }
+    notify("error", "Upload Failed", (err && err.message) || "Something went wrong. Please try again.");
   } finally {
     if (profileAvatarBtn) profileAvatarBtn.disabled = false;
   }
