@@ -20,12 +20,13 @@ service cloud.firestore {
         && (!('sessionToken' in data) || isOptionalString(data.sessionToken, 256))
         && (!('avatarUrl' in data) || isOptionalString(data.avatarUrl, 512))
         && (!('latestDeviceId' in data) || isOptionalString(data.latestDeviceId, 180))
-        && (!('activeSubscriptionId' in data) || isOptionalString(data.activeSubscriptionId, 180));
+        && (!('activeSubscriptionId' in data) || isOptionalString(data.activeSubscriptionId, 180))
+        && (!('lastActiveSubscriptionId' in data) || isOptionalString(data.lastActiveSubscriptionId, 180));
     }
 
     function isValidUserDevicePatch(data) {
-      return data.keys().hasAll(['activeSubscriptionId'])
-        && isOptionalString(data.activeSubscriptionId, 180)
+      return (data.keys().hasAll(['lastActiveSubscriptionId']) && isOptionalString(data.lastActiveSubscriptionId, 180)
+          || data.keys().hasAll(['activeSubscriptionId']) && isOptionalString(data.activeSubscriptionId, 180))
         && (!('latestDeviceId' in data) || isOptionalString(data.latestDeviceId, 180));
     }
 

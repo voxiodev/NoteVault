@@ -487,6 +487,7 @@ function parseBool(val) {
 function getSubscriptionIdFromPayload(payload) {
   if (!payload || typeof payload !== "object") return "";
   const candidates = [
+    payload.lastActiveSubscriptionId,
     payload.activeSubscriptionId,
     payload.subscriptionId,
     payload.latestDeviceId,
@@ -570,7 +571,9 @@ export function normalizeUserData(docId, data) {
   const email = sanitizeEmail(u.email);
   const username = sanitizeUsername(u.username);
   const avatarUrl = sanitizeSafeHttpsUrl(cleanLegacyString(u.avatarUrl || u.avatarURL));
-  const latestDeviceId = cleanLegacyString(u.activeSubscriptionId || u.latestDeviceId || u.latestDeviceID);
+  const latestDeviceId = cleanLegacyString(
+    u.lastActiveSubscriptionId || u.activeSubscriptionId || u.latestDeviceId || u.latestDeviceID
+  );
   const theme = String(u.theme || "").trim().toLowerCase() === "light" ? "light" : "dark";
   return {
     ...u,
@@ -581,6 +584,7 @@ export function normalizeUserData(docId, data) {
     avatarUrl,
     latestDeviceId,
     activeSubscriptionId: latestDeviceId,
+    lastActiveSubscriptionId: latestDeviceId,
     theme,
     failedLoginCount: toNonNegativeInt(u.failedLoginCount),
     loginLockedUntilMs: toNonNegativeInt(u.loginLockedUntilMs)
@@ -977,6 +981,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
           theme: normExisting.theme,
           latestDeviceId: resolvedLatestDeviceId,
           activeSubscriptionId: resolvedLatestDeviceId,
+          lastActiveSubscriptionId: resolvedLatestDeviceId,
           sessionToken,
           emailVerified,
           failedLoginCount: 0,
@@ -1002,6 +1007,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
             avatarUrl: normExisting.avatarUrl,
             latestDeviceId: resolvedLatestDeviceId,
             activeSubscriptionId: resolvedLatestDeviceId,
+          lastActiveSubscriptionId: resolvedLatestDeviceId,
             firebaseUid: firebaseUid || cleanLegacyString(rawExisting.firebaseUid),
             emailVerified,
             isNewUser: false,
@@ -1025,6 +1031,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
         avatarUrl: "",
         latestDeviceId: subId || "",
         activeSubscriptionId: subId || "",
+        lastActiveSubscriptionId: subId || "",
         authProvider: "password",
         emailVerified,
         createdAt: istNow,
@@ -1049,6 +1056,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
           avatarUrl: "",
           latestDeviceId: subId || "",
           activeSubscriptionId: subId || "",
+        lastActiveSubscriptionId: subId || "",
           firebaseUid,
           emailVerified,
           isNewUser: true,
@@ -1106,6 +1114,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
           theme: normExisting.theme,
           latestDeviceId: resolvedLatestDeviceId,
           activeSubscriptionId: resolvedLatestDeviceId,
+          lastActiveSubscriptionId: resolvedLatestDeviceId,
           sessionToken,
           emailVerified,
           failedLoginCount: 0,
@@ -1131,6 +1140,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
             avatarUrl: normExisting.avatarUrl,
             latestDeviceId: resolvedLatestDeviceId,
             activeSubscriptionId: resolvedLatestDeviceId,
+          lastActiveSubscriptionId: resolvedLatestDeviceId,
             firebaseUid: firebaseUid || cleanLegacyString(rawExisting.firebaseUid),
             emailVerified,
             isNewUser: false,
@@ -1152,6 +1162,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
         theme: incomingTheme,
         latestDeviceId: subId,
         activeSubscriptionId: subId,
+        lastActiveSubscriptionId: subId,
         sessionToken,
         authProvider: "password",
         emailVerified,
@@ -1177,6 +1188,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
           avatarUrl: "",
           latestDeviceId: subId,
           activeSubscriptionId: subId,
+        lastActiveSubscriptionId: subId,
           firebaseUid,
           emailVerified,
           isNewUser: true,
@@ -1266,6 +1278,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
         loginLockedUntilMs: 0,
         latestDeviceId: nextLatestDeviceId,
         activeSubscriptionId: nextLatestDeviceId,
+        lastActiveSubscriptionId: nextLatestDeviceId,
         avatarUrl: normUser.avatarUrl,
         updatedAt: formatIST(new Date(now))
       };
@@ -1292,6 +1305,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
           avatarUrl: normUser.avatarUrl,
           latestDeviceId: nextLatestDeviceId,
           activeSubscriptionId: nextLatestDeviceId,
+        lastActiveSubscriptionId: nextLatestDeviceId,
           purgedCount
         }
       };
@@ -1354,6 +1368,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
           theme: normExisting.theme,
           latestDeviceId: resolvedLatestDeviceId,
           activeSubscriptionId: resolvedLatestDeviceId,
+          lastActiveSubscriptionId: resolvedLatestDeviceId,
           sessionToken,
           googleLinked: true,
           failedLoginCount: 0,
@@ -1386,6 +1401,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
             avatarUrl: resolvedAvatarUrl,
             latestDeviceId: resolvedLatestDeviceId,
             activeSubscriptionId: resolvedLatestDeviceId,
+          lastActiveSubscriptionId: resolvedLatestDeviceId,
             firebaseUid: googleUid || cleanLegacyString(rawExisting.firebaseUid),
             googleLinked: true,
             isNewUser: false,
@@ -1407,6 +1423,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
         theme: incomingTheme,
         latestDeviceId: subId,
         activeSubscriptionId: subId,
+        lastActiveSubscriptionId: subId,
         sessionToken,
         authProvider: "google",
         googleLinked: true,
@@ -1435,6 +1452,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
           avatarUrl: googleAvatarUrl,
           latestDeviceId: subId,
           activeSubscriptionId: subId,
+        lastActiveSubscriptionId: subId,
           firebaseUid: googleUid,
           googleLinked: true,
           isNewUser: true,
@@ -1826,7 +1844,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
       const fbUid = clampString(String(params.firebaseUid || check.userDoc.data.firebaseUid || "").trim(), 128);
 
       if (incomingSub && (incomingSub !== check.userDoc.data.latestDeviceId || incomingSub !== check.userDoc.data.activeSubscriptionId)) {
-        await firestoreOps.updateDocById("users", uid, { latestDeviceId: incomingSub, activeSubscriptionId: incomingSub });
+        await firestoreOps.updateDocById("users", uid, { latestDeviceId: incomingSub, activeSubscriptionId: incomingSub, lastActiveSubscriptionId: incomingSub });
       }
 
       const noteDoc = {
@@ -1893,7 +1911,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
       const fbUid = clampString(String(params.firebaseUid || check.userDoc.data.firebaseUid || "").trim(), 128);
 
       if (incomingSub && (incomingSub !== check.userDoc.data.latestDeviceId || incomingSub !== check.userDoc.data.activeSubscriptionId)) {
-        await firestoreOps.updateDocById("users", check.userDoc.id, { latestDeviceId: incomingSub, activeSubscriptionId: incomingSub });
+        await firestoreOps.updateDocById("users", check.userDoc.id, { latestDeviceId: incomingSub, activeSubscriptionId: incomingSub, lastActiveSubscriptionId: incomingSub });
       }
 
       const patch = {
@@ -2001,7 +2019,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
       const fbUid = clampString(String(params.firebaseUid || check.userDoc.data.firebaseUid || "").trim(), 128);
 
       if (incomingSub && (incomingSub !== check.userDoc.data.latestDeviceId || incomingSub !== check.userDoc.data.activeSubscriptionId)) {
-        await firestoreOps.updateDocById("users", check.userDoc.id, { latestDeviceId: incomingSub, activeSubscriptionId: incomingSub });
+        await firestoreOps.updateDocById("users", check.userDoc.id, { latestDeviceId: incomingSub, activeSubscriptionId: incomingSub, lastActiveSubscriptionId: incomingSub });
       }
 
       const patch = {
@@ -2047,6 +2065,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
       await firestoreOps.updateDocById("users", uid, {
         latestDeviceId: subId,
         activeSubscriptionId: subId,
+        lastActiveSubscriptionId: subId,
         updatedAt: formatIST(new Date(nowFn()))
       });
       const userNotes = await queryUserNotes(uid);
@@ -2071,6 +2090,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
         data: {
           subscriptionId: subId,
           activeSubscriptionId: subId,
+        lastActiveSubscriptionId: subId,
           updatedCount
         }
       };

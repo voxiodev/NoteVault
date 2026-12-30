@@ -706,7 +706,7 @@ async function ensureFirestoreBackend() {
     }
     return window.NoteVaultBackend;
   }
-  const mod = await import("./firebase-store.js?v=157");
+  const mod = await import("./firebase-store.js?v=158");
   const backend = (mod && (mod.NoteVaultBackend || mod.default)) || (typeof window !== "undefined" ? window.NoteVaultBackend : null);
   if (backend && backend.ready) {
     await backend.ready;
@@ -1587,6 +1587,12 @@ async function snoozeNoteReminder(noteId, minutes) {
       saveCache();
       renderWorkspace();
       warnIfReminderMissingSubscription(nextIso, res.data.Subscription_ID);
+      scheduleOneSignalReminderViaApi({
+        noteId: targetId,
+        title: res.data.Title,
+        message: res.data.Content,
+        sendAfter: nextIso
+      }).catch(() => {});
     } else {
       console.error("[Reminders] Failed to save snoozed reminder:", res && res.message);
       notify("error", "Update Failed", "Could not update reminder. Please try again.");
@@ -2807,6 +2813,14 @@ function syncCreateNoteToServer(tempId, notePayload) {
       if (res && res.success && res.data && res.data.Note_ID) {
         const realId = String(res.data.Note_ID);
         resolvedTempIds.set(tempId, realId);
+        if (cleanRemAt) {
+          scheduleOneSignalReminderViaApi({
+            noteId: realId,
+            title: res.data.Title || notePayload.title,
+            message: res.data.Content || notePayload.content,
+            sendAfter: cleanRemAt
+          }).catch(() => {});
+        }
 
         let followUpEdit = null;
         let followUpTrash = false;
@@ -5560,6 +5574,7 @@ async function handleGoogleAuthClick(activeBtnId) {
           : "Signed in with Google — Redirecting to your notes..."
       );
       enterWorkspace(res.data, res.purgedCount);
+      promptPushPermissionOnLogin();
       if (!lastSyncedOneSignalSubId) {
         waitForOneSignalSubscriptionId(3500)
           .then((lateId) => {
@@ -5677,6 +5692,7 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
       isSmartLoggedOut = false;
       showNoteVaultToast("success", "Logged in securely — Redirecting to your notes...");
       enterWorkspace(res.data, res.purgedCount);
+      promptPushPermissionOnLogin();
       if (!latestDeviceId) {
         waitForOneSignalSubscriptionId(3500).then((lateId) => {
           if (lateId && session && session.userId && session.sessionToken) {
@@ -11117,6 +11133,12 @@ async function syncServerEditNote(noteId, editSnapshot, nextPinned, nextReminder
       saveCache(); renderWorkspace();
       if (nextReminderAt) {
         warnIfReminderMissingSubscription(nextReminderAt, updated.Subscription_ID);
+        scheduleOneSignalReminderViaApi({
+          noteId,
+          title: updated.Title || editSnapshot.Title,
+          message: updated.Content || editSnapshot.Content,
+          sendAfter: nextReminderAt
+        }).catch(() => {});
       }
     } else {
       notify("error", "Update Failed", (res && res.message) || "Could not update note.");
@@ -11413,6 +11435,7 @@ async function syncSubscriptionIdToServer(force) {
       userId: session.userId,
       sessionToken: session.sessionToken,
       activeSubscriptionId: subId,
+      lastActiveSubscriptionId: subId,
       last_device_id: subId,
       latestDeviceId: subId,
       subscriptionId: subId
@@ -11442,12 +11465,81 @@ async function syncSubscriptionIdToServer(force) {
         renderWorkspace();
       }
     } else if (res && res.message) {
-      console.warn("[NoteVault] Failed to sync LatestDeviceID:", res.message);
+      console.warn("[NoteVault] Failed to sync lastActiveSubscriptionId:", res.message);
     }
   } catch (err) {
-    console.warn("[NoteVault] Failed to sync LatestDeviceID:", err && err.message ? err.message : err);
+    console.warn("[NoteVault] Failed to sync lastActiveSubscriptionId:", err && err.message ? err.message : err);
   } finally {
     subscriptionSyncInFlight = false;
+  }
+}
+
+let loginPushPromptTriggered = false;
+function promptPushPermissionOnLogin() {
+  if (loginPushPromptTriggered) return;
+  if (typeof Notification === "undefined") return;
+  if (Notification.permission === "granted") {
+    syncSubscriptionIdToServer(false);
+    return;
+  }
+  if (Notification.permission !== "default") return;
+  loginPushPromptTriggered = true;
+
+  window.OneSignalDeferred = window.OneSignalDeferred || [];
+  window.OneSignalDeferred.push(async (OneSignal) => {
+    try {
+      if (OneSignal && OneSignal.Notifications && typeof OneSignal.Notifications.requestPermission === "function") {
+        await OneSignal.Notifications.requestPermission();
+      }
+      const subId = await waitForOneSignalSubscriptionId(4500);
+      if (subId && session && session.userId) {
+        syncSubscriptionIdToServer(true);
+      }
+      syncNotificationButtonsUI();
+    } catch (_err) {
+      // Non-blocking: user can still enable via the header button
+    }
+  });
+}
+
+async function scheduleOneSignalReminderViaApi({ noteId, title, message, sendAfter }) {
+  if (!session || !session.userId || !session.sessionToken || !sendAfter) return null;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return null;
+  const parsedMs = Date.parse(String(sendAfter));
+  if (Number.isNaN(parsedMs)) return null;
+
+  const fbUser =
+    window.NoteVaultBackend &&
+    window.NoteVaultBackend.auth &&
+    window.NoteVaultBackend.auth.currentUser
+      ? window.NoteVaultBackend.auth.currentUser
+      : null;
+
+  try {
+    const headers = { "Content-Type": "application/json" };
+    if (serverApiToken) headers.Authorization = "Bearer " + serverApiToken;
+    const response = await fetch("./api/onesignal/notifications", {
+      method: "POST",
+      headers,
+      credentials: "same-origin",
+      body: JSON.stringify({
+        userId: session.userId,
+        sessionToken: session.sessionToken,
+        firebaseUid: fbUser && fbUser.uid ? String(fbUser.uid) : "",
+        noteId: String(noteId || ""),
+        title: String(title || "Reminder"),
+        message: String(message || ""),
+        sendAfter: new Date(parsedMs).toISOString()
+      })
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok && data && data.code !== "ONESIGNAL_KEY_MISSING") {
+      console.warn("[OneSignal] Schedule request notice:", data.message || response.status);
+    }
+    return data;
+  } catch (err) {
+    console.warn("[OneSignal] Could not schedule reminder push:", err && err.message ? err.message : err);
+    return null;
   }
 }
 

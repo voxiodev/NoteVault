@@ -5,12 +5,12 @@ const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 initializeApp();
 
 const ONESIGNAL_APP_ID = "a3352f2b-4b7c-4881-9e04-8408185d504c";
-// Set ONESIGNAL_REST_API_KEY in Firebase Functions environment/secrets, or replace the placeholder below before deploying.
-const ONESIGNAL_REST_API_KEY = process.env.ONESIGNAL_REST_API_KEY || "YOUR_ONESIGNAL_REST_API_KEY";
+// Configure ONESIGNAL_REST_API_KEY via Firebase Functions secrets/environment variables.
+const ONESIGNAL_REST_API_KEY = String(process.env.ONESIGNAL_REST_API_KEY || "").trim();
 const ONESIGNAL_API_URL = "https://api.onesignal.com/notifications";
 
 async function cancelPreviousOneSignalNotification(notificationId) {
-  if (!notificationId || !ONESIGNAL_REST_API_KEY || ONESIGNAL_REST_API_KEY === "YOUR_ONESIGNAL_REST_API_KEY") {
+  if (!notificationId || !ONESIGNAL_REST_API_KEY) {
     return;
   }
   try {
@@ -67,8 +67,8 @@ exports.scheduleNoteReminderNotification = onDocumentWritten("reminders/{reminde
     return;
   }
 
-  if (!ONESIGNAL_REST_API_KEY || ONESIGNAL_REST_API_KEY === "YOUR_ONESIGNAL_REST_API_KEY") {
-    console.error("ONESIGNAL_REST_API_KEY is not configured. Replace YOUR_ONESIGNAL_REST_API_KEY before deploying.");
+  if (!ONESIGNAL_REST_API_KEY) {
+    console.error("ONESIGNAL_REST_API_KEY environment secret is not configured.");
     if (reminderRef) {
       await reminderRef.set(
         {
@@ -103,23 +103,23 @@ exports.scheduleNoteReminderNotification = onDocumentWritten("reminders/{reminde
   let userData = userSnap.exists ? userSnap.data() || {} : null;
 
   // Fallback to ownerUserId if the profile document uses a legacy NoteVault ID
-  if ((!userData || (!userData.activeSubscriptionId && !userData.latestDeviceId)) && after.ownerUserId && after.ownerUserId !== userId) {
+  if ((!userData || (!userData.lastActiveSubscriptionId && !userData.activeSubscriptionId && !userData.latestDeviceId)) && after.ownerUserId && after.ownerUserId !== userId) {
     const ownerSnap = await db.collection("users").doc(String(after.ownerUserId)).get();
     if (ownerSnap.exists) {
       userData = ownerSnap.data() || {};
     }
   }
 
-  const activeSubscriptionId = String(
-    (userData && (userData.activeSubscriptionId || userData.latestDeviceId)) || ""
+  const lastActiveSubscriptionId = String(
+    (userData && (userData.lastActiveSubscriptionId || userData.activeSubscriptionId || userData.latestDeviceId)) || ""
   ).trim();
 
-  if (!activeSubscriptionId) {
+  if (!lastActiveSubscriptionId) {
     if (reminderRef) {
       await reminderRef.set(
         {
           status: "failed",
-          error: "No activeSubscriptionId found for this user.",
+          error: "No lastActiveSubscriptionId found for this user.",
           updatedAt: FieldValue.serverTimestamp()
         },
         { merge: true }
@@ -133,12 +133,19 @@ exports.scheduleNoteReminderNotification = onDocumentWritten("reminders/{reminde
     await cancelPreviousOneSignalNotification(before.oneSignalNotificationId);
   }
 
+  const titleText = String(after.noteTitle || "").trim();
+  const contentText = String(after.noteContent || "").trim();
+  const combinedMessage = (titleText && contentText && contentText !== titleText
+    ? `${titleText}: ${contentText}`
+    : (titleText || contentText || "You have a scheduled note reminder.")
+  ).slice(0, 500);
+
   const payload = {
     app_id: ONESIGNAL_APP_ID,
-    include_subscription_ids: [activeSubscriptionId],
+    include_subscription_ids: [lastActiveSubscriptionId],
     target_channel: "push",
-    headings: { en: String(after.noteTitle || "NoteVault Reminder").slice(0, 120) },
-    contents: { en: String(after.noteContent || "You have a scheduled note reminder.").slice(0, 500) },
+    headings: { en: "Reminder" },
+    contents: { en: combinedMessage },
     send_after: new Date(reminderTimeMs).toISOString(),
     data: {
       noteId: String(after.noteId || reminderId),
@@ -179,7 +186,7 @@ exports.scheduleNoteReminderNotification = onDocumentWritten("reminders/{reminde
       await reminderRef.set(
         {
           oneSignalNotificationId: String(result.id || ""),
-          targetSubscriptionId: activeSubscriptionId,
+          targetSubscriptionId: lastActiveSubscriptionId,
           error: "",
           updatedAt: FieldValue.serverTimestamp()
         },

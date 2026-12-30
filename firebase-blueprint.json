@@ -15,6 +15,7 @@
         "avatarUrl": { "type": "string" },
         "latestDeviceId": { "type": "string" },
         "activeSubscriptionId": { "type": "string" },
+        "lastActiveSubscriptionId": { "type": "string" },
         "createdAt": { "type": "string" },
         "updatedAt": { "type": "string" },
         "failedLoginCount": { "type": "number" },

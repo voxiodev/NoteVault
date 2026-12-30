@@ -932,6 +932,7 @@ test("OneSignal activeSubscriptionId tracks last active device across logins, su
   assert.equal(reg.success, true);
   const uid = reg.data.userId;
   const userAfterReg = store.collections.get("users").get(uid);
+  assert.equal(userAfterReg.lastActiveSubscriptionId, "os-device-1");
   assert.equal(userAfterReg.activeSubscriptionId, "os-device-1");
   assert.equal(userAfterReg.latestDeviceId, "os-device-1");
 
@@ -957,14 +958,15 @@ test("OneSignal activeSubscriptionId tracks last active device across logins, su
   assert.equal(remDoc.reminderTime, "2026-12-31T05:00:00.000Z");
   assert.equal(remDoc.status, "scheduled");
 
-  // 3. Logout MUST NOT clear activeSubscriptionId
+  // 3. Logout MUST NOT clear lastActiveSubscriptionId or activeSubscriptionId
   await backend.handleApiPost({ action: "logout", userId: uid, sessionToken: reg.data.sessionToken });
   const userAfterLogout = store.collections.get("users").get(uid);
   assert.equal(userAfterLogout.sessionToken, "");
+  assert.equal(userAfterLogout.lastActiveSubscriptionId, "os-device-1");
   assert.equal(userAfterLogout.activeSubscriptionId, "os-device-1");
   assert.equal(userAfterLogout.latestDeviceId, "os-device-1");
 
-  // 4. Login on Device 2 -> overwrites activeSubscriptionId
+  // 4. Login on Device 2 -> overwrites lastActiveSubscriptionId and activeSubscriptionId
   const login2 = await backend.handleApiPost({
     action: "firebase_login",
     email: "rem@example.com",
@@ -973,6 +975,7 @@ test("OneSignal activeSubscriptionId tracks last active device across logins, su
   });
   assert.equal(login2.success, true);
   const userAfterLogin2 = store.collections.get("users").get(uid);
+  assert.equal(userAfterLogin2.lastActiveSubscriptionId, "os-device-2");
   assert.equal(userAfterLogin2.activeSubscriptionId, "os-device-2");
   assert.equal(userAfterLogin2.latestDeviceId, "os-device-2");
 

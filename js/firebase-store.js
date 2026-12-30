@@ -46,12 +46,12 @@ import {
   signOut
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 
-import { FIREBASE_CONFIG } from "./firebase-config.js?v=157";
+import { FIREBASE_CONFIG } from "./firebase-config.js?v=158";
 import {
   createFirestoreBackend,
   mapFirebaseAuthErrorMessage,
   mapGoogleAuthErrorMessage
-} from "./firebase-backend-core.js?v=157";
+} from "./firebase-backend-core.js?v=158";
 
 const OperationType = {
   CREATE: "create",
@@ -211,6 +211,7 @@ async function saveActiveSubscriptionId(subscriptionId, options = {}) {
         setDoc(
           doc(db, "users", uid),
           {
+            lastActiveSubscriptionId: cleanId,
             activeSubscriptionId: cleanId,
             latestDeviceId: cleanId,
             updatedAt: serverTimestamp()
@@ -219,7 +220,7 @@ async function saveActiveSubscriptionId(subscriptionId, options = {}) {
         )
       )
     );
-    return { success: true, activeSubscriptionId: cleanId };
+    return { success: true, lastActiveSubscriptionId: cleanId, activeSubscriptionId: cleanId };
   } catch (err) {
     console.warn("[NoteVault] Failed to save activeSubscriptionId:", err && err.message ? err.message : err);
     return { success: false, error: err && err.message ? err.message : String(err) };
