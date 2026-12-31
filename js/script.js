@@ -6856,9 +6856,9 @@ document.getElementById("composer-form").addEventListener("submit", async (e) =>
   const titleEl = document.getElementById("note-title");
   const categoryEl = document.getElementById("note-category");
   const contentEl = document.getElementById("note-content");
-  const rawTitle = (titleEl && titleEl.value ? titleEl.value : "").trim();
+  const rawTitle = capitalizeFirstLetterValue((titleEl && titleEl.value ? titleEl.value : "").trim());
   const category = (categoryEl && categoryEl.value ? categoryEl.value : "").trim() || "General";
-  const content = (contentEl && contentEl.value ? contentEl.value : "").trim();
+  const content = capitalizeFirstLetterValue((contentEl && contentEl.value ? contentEl.value : "").trim());
   const colorOnCreate = selectedColor;
   const pinOnCreate = Boolean(selectedPinned);
   const reminderOnCreate = getNoteReminderAt({ Reminder_At: selectedReminderAt });
@@ -7469,6 +7469,121 @@ function applyEditTextFormat(format) {
   }
 }
 
+function findFirstLetterIndexForAutoCap(text) {
+  const s = String(text || "");
+  if (!s) return -1;
+  const prefixMatch = s.match(/^\s*(?:(?:[•\-*]\s+|\[\s?[xX]?\s?\]\s+))?/);
+  const idx = prefixMatch ? prefixMatch[0].length : 0;
+  return idx < s.length ? idx : -1;
+}
+
+function capitalizeFirstLetterValue(text) {
+  const s = String(text || "");
+  const idx = findFirstLetterIndexForAutoCap(s);
+  if (idx < 0) return s;
+  const ch = s[idx];
+  const upper = ch.toUpperCase();
+  if (upper === ch) return s;
+  return s.slice(0, idx) + upper + s.slice(idx + 1);
+}
+
+function autoCapitalizeInputElement(el) {
+  if (!el || typeof el.value !== "string") return false;
+  const val = el.value;
+  const idx = findFirstLetterIndexForAutoCap(val);
+  if (idx < 0) return false;
+  const ch = val[idx];
+  const upper = ch.toUpperCase();
+  if (upper === ch) return false;
+
+  const selStart = typeof el.selectionStart === "number" ? el.selectionStart : null;
+  const selEnd = typeof el.selectionEnd === "number" ? el.selectionEnd : null;
+  const delta = upper.length - ch.length;
+
+  el.value = val.slice(0, idx) + upper + val.slice(idx + 1);
+
+  if (selStart !== null && selEnd !== null && typeof el.setSelectionRange === "function") {
+    try {
+      const nextStart = selStart > idx ? selStart + delta : selStart;
+      const nextEnd = selEnd > idx ? selEnd + delta : selEnd;
+      el.setSelectionRange(nextStart, nextEnd);
+    } catch (err) {}
+  }
+  return true;
+}
+
+function autoCapitalizeContentEditable(editor) {
+  if (!editor || typeof document === "undefined" || typeof document.createTreeWalker !== "function") {
+    return false;
+  }
+  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+  let targetNode = null;
+  let targetIdx = -1;
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    const text = node && typeof node.nodeValue === "string" ? node.nodeValue : "";
+    if (!text) continue;
+    const idx = findFirstLetterIndexForAutoCap(text);
+    if (idx < 0) continue;
+    targetNode = node;
+    targetIdx = idx;
+    break;
+  }
+  if (!targetNode || targetIdx < 0) return false;
+  const rawText = targetNode.nodeValue || "";
+  const ch = rawText[targetIdx];
+  if (!ch) return false;
+  const upper = ch.toUpperCase();
+  if (upper === ch) return false;
+
+  const sel = typeof window !== "undefined" && window.getSelection ? window.getSelection() : null;
+  let savedRange = null;
+  if (sel && sel.rangeCount > 0) {
+    const r = sel.getRangeAt(0);
+    if (editor.contains(r.startContainer) && editor.contains(r.endContainer)) {
+      savedRange = {
+        startContainer: r.startContainer,
+        startOffset: r.startOffset,
+        endContainer: r.endContainer,
+        endOffset: r.endOffset
+      };
+    }
+  }
+
+  const delta = upper.length - ch.length;
+  targetNode.replaceData(targetIdx, 1, upper);
+
+  if (savedRange && sel) {
+    try {
+      const restored = document.createRange();
+      const sOff = savedRange.startContainer === targetNode && savedRange.startOffset > targetIdx
+        ? savedRange.startOffset + delta
+        : savedRange.startOffset;
+      const eOff = savedRange.endContainer === targetNode && savedRange.endOffset > targetIdx
+        ? savedRange.endOffset + delta
+        : savedRange.endOffset;
+      restored.setStart(savedRange.startContainer, Math.max(0, Math.min(sOff, (savedRange.startContainer.length ?? sOff))));
+      restored.setEnd(savedRange.endContainer, Math.max(0, Math.min(eOff, (savedRange.endContainer.length ?? eOff))));
+      sel.removeAllRanges();
+      sel.addRange(restored);
+    } catch (err) {}
+  }
+  return true;
+}
+
+["note-title", "note-content", "edit-title", "shared-edit-title", "shared-edit-content"].forEach((id) => {
+  const field = document.getElementById(id);
+  if (!field || field.dataset.autoCapBound === "1") return;
+  field.dataset.autoCapBound = "1";
+  field.addEventListener("input", (e) => {
+    if (e && e.isComposing) return;
+    autoCapitalizeInputElement(field);
+  });
+  field.addEventListener("compositionend", () => {
+    autoCapitalizeInputElement(field);
+  });
+});
+
 const editContentEditor = document.getElementById("edit-content-editor");
 if (editContentEditor) {
   const editContentLabel = document.getElementById("edit-content-label");
@@ -7478,10 +7593,17 @@ if (editContentEditor) {
       if (editModalMode === "edit") editContentEditor.focus();
     });
   }
-  editContentEditor.addEventListener("input", () => {
+  editContentEditor.addEventListener("input", (e) => {
+    if (!e || !e.isComposing) {
+      autoCapitalizeContentEditable(editContentEditor);
+    }
     syncEditorToHiddenInput();
     schedulePushEditHistorySnapshot();
     syncEditFormatToolbarState();
+  });
+  editContentEditor.addEventListener("compositionend", () => {
+    autoCapitalizeContentEditable(editContentEditor);
+    syncEditorToHiddenInput();
   });
   editContentEditor.addEventListener("keyup", syncEditFormatToolbarState);
   editContentEditor.addEventListener("mouseup", () => {
@@ -7521,6 +7643,7 @@ if (editContentEditor) {
     e.preventDefault();
     const text = (e.clipboardData || window.clipboardData).getData("text/plain") || "";
     document.execCommand("insertText", false, text);
+    autoCapitalizeContentEditable(editContentEditor);
     syncEditorToHiddenInput();
     pushEditHistorySnapshot();
   });
