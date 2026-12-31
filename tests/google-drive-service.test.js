@@ -1,7 +1,9 @@
+const crypto = require("node:crypto");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
   normalizePrivateKey,
+  describePrivateKeyIssue,
   getDriveConfig,
   resolveFirebaseProjectId,
   extractGoogleDriveErrorInfo,
@@ -283,4 +285,73 @@ test("handleUploadRequest sends binary non-objectMode stream and succeeds even i
   assert.equal(result.body.fileId, "binaryStreamId_001");
 });
 
+test("normalizePrivateKey reconstructs valid PEM from spaces, JSON, prefixes, smart quotes, and base64", () => {
+  const { privateKey: realPem } = crypto.generateKeyPairSync("rsa", {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: "pkcs8", format: "pem" },
+    publicKeyEncoding: { type: "spki", format: "pem" }
+  });
+  const canonical = normalizePrivateKey(realPem);
+  assert.equal(describePrivateKeyIssue(canonical), "");
 
+  // 1. Spaces replacing newlines (common when pasted via mobile chat/notes)
+  const spaced = realPem.replace(/\n+/g, " ");
+  assert.equal(normalizePrivateKey(spaced), canonical);
+  assert.equal(crypto.createPrivateKey(normalizePrivateKey(spaced)).type, "private");
+
+  // 2. Full Service Account JSON pasted into GOOGLE_PRIVATE_KEY
+  const fullJson = JSON.stringify({
+    type: "service_account",
+    client_email: "bot@example.iam.gserviceaccount.com",
+    private_key: realPem
+  });
+  assert.equal(normalizePrivateKey(fullJson), canonical);
+
+  // 3. Partial JSON property line with smart quotes and trailing comma
+  const escaped = realPem.replace(/\n/g, "\\n");
+  const prefixedSmart = `\u201Cprivate_key\u201D: \u201C${escaped}\u201D,`;
+  assert.equal(normalizePrivateKey(prefixedSmart), canonical);
+
+  // 4. Base64-encoded PEM string
+  const b64 = Buffer.from(realPem, "utf8").toString("base64");
+  assert.equal(normalizePrivateKey(b64), canonical);
+
+  // 5. Missing header or truncated key returns safe non-secret hint
+  assert.equal(describePrivateKeyIssue("0123456789abcdef0123456789abcdef01234567"), "looks like private_key_id instead of private_key");
+  assert.equal(describePrivateKeyIssue("-----BEGIN PRIVATE KEY-----\nabcdef"), "missing BEGIN/END PRIVATE KEY header");
+  assert.equal(describePrivateKeyIssue("-----BEGIN PRIVATE KEY-----\nabc123\n-----END PRIVATE KEY-----\n"), "key appears truncated or incomplete");
+  assert.equal(describePrivateKeyIssue("-----BEGIN PUBLIC KEY-----\nabc123\n-----END PUBLIC KEY-----\n"), "contains a public key or certificate instead of a private key");
+});
+
+test("handleUploadRequest returns non-secret format hint when GOOGLE_PRIVATE_KEY fails to parse", async () => {
+  const secretFragment = "SUPERSECRETKEYBODYFRAG";
+  const result = await handleUploadRequest(
+    { method: "POST", headers: {} },
+    {
+      env: {
+        ...VALID_ENV,
+        GOOGLE_PRIVATE_KEY: `-----BEGIN PRIVATE KEY-----\n${secretFragment}`
+      },
+      logger: SILENT_LOGGER,
+      parsedUpload: {
+        fields: { userId: "user_1", sessionToken: "tok_1" },
+        file: { filename: "pic.jpg", mimeType: "image/jpeg", buffer: VALID_JPEG }
+      },
+      sessionVerifier: async () => ({ ok: true, userId: "user_1", ownedAvatarIds: new Set() }),
+      driveClientFactory: () => ({
+        files: {
+          async create() {
+            const err = new Error(`error:1E08010C:DECODER routines::unsupported`);
+            err.code = "ERR_OSSL_UNSUPPORTED";
+            throw err;
+          }
+        }
+      })
+    }
+  );
+
+  assert.equal(result.status, 500);
+  assert.equal(result.body.code, "INVALID_PRIVATE_KEY");
+  assert.match(result.body.message, /missing BEGIN\/END PRIVATE KEY header/i);
+  assert.equal(result.body.message.includes(secretFragment), false);
+});
