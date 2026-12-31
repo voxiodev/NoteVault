@@ -2618,6 +2618,7 @@ function showAuthScreenFallback() {
   if (searchWrap) searchWrap.classList.remove("lg:flex");
   if (pill) pill.classList.remove("hidden");
   if (authScreen) authScreen.classList.remove("hidden");
+  clearLoginFormFields();
   switchAuthTab("login");
   setAuthLoading(false);
   if (pwaController) pwaController.syncVisibility(false);
@@ -3017,23 +3018,118 @@ async function logoutUser(options) {
   }
 }
 
-function clearLoginFormFields() {
+let loginFieldsUserTouched = false;
+let loginSweepTimers = [];
+let loginReadonlyTimer = null;
+let loginClearNonce = 0;
+
+function clearLoginSweepTimers() {
+  loginSweepTimers.forEach((id) => clearTimeout(id));
+  loginSweepTimers = [];
+}
+
+function unlockLoginFormFields() {
+  loginFieldsUserTouched = true;
+  clearLoginSweepTimers();
+  if (loginReadonlyTimer) {
+    clearTimeout(loginReadonlyTimer);
+    loginReadonlyTimer = null;
+  }
+  const emailEl = document.getElementById("login-email");
+  const passEl = document.getElementById("login-password");
+  if (emailEl) emailEl.readOnly = false;
+  if (passEl) passEl.readOnly = false;
+}
+
+function resetLoginFieldDomValues() {
   const loginForm = document.getElementById("login-form");
   if (loginForm && typeof loginForm.reset === "function") {
     loginForm.reset();
   }
   const emailEl = document.getElementById("login-email");
   const passEl = document.getElementById("login-password");
+  loginClearNonce += 1;
   if (emailEl) {
     emailEl.value = "";
+    emailEl.defaultValue = "";
+    emailEl.removeAttribute("value");
     emailEl.setAttribute("autocomplete", "off");
+    emailEl.setAttribute("name", "nv_user_" + loginClearNonce);
   }
   if (passEl) {
     passEl.value = "";
-    passEl.setAttribute("autocomplete", "off");
+    passEl.defaultValue = "";
+    passEl.removeAttribute("value");
+    passEl.setAttribute("autocomplete", "new-password");
+    passEl.setAttribute("name", "nv_pass_" + loginClearNonce);
   }
   setPasswordFieldVisibility("login-password", "toggle-password-btn", "eye-icon", false, "password");
+  const toggleBtn = document.getElementById("toggle-password-btn");
+  if (toggleBtn) toggleBtn.setAttribute("aria-pressed", "false");
 }
+
+function clearLoginFormFields() {
+  loginFieldsUserTouched = false;
+  clearLoginSweepTimers();
+  if (loginReadonlyTimer) {
+    clearTimeout(loginReadonlyTimer);
+    loginReadonlyTimer = null;
+  }
+  const active = document.activeElement;
+  if (active && (active.id === "login-email" || active.id === "login-password") && typeof active.blur === "function") {
+    active.blur();
+  }
+  const emailEl = document.getElementById("login-email");
+  const passEl = document.getElementById("login-password");
+  if (emailEl) emailEl.readOnly = true;
+  if (passEl) passEl.readOnly = true;
+  resetLoginFieldDomValues();
+
+  loginReadonlyTimer = setTimeout(() => {
+    loginReadonlyTimer = null;
+    if (emailEl) emailEl.readOnly = false;
+    if (passEl) passEl.readOnly = false;
+  }, 350);
+
+  const sweep = () => {
+    if (loginFieldsUserTouched) return;
+    const authScreen = document.getElementById("auth-screen");
+    if (authScreen && authScreen.classList.contains("hidden")) return;
+    const curEmail = document.getElementById("login-email");
+    const curPass = document.getElementById("login-password");
+    if ((curEmail && curEmail.value) || (curPass && curPass.value)) {
+      resetLoginFieldDomValues();
+    }
+  };
+  if (typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(sweep);
+  }
+  [80, 250, 550, 1000].forEach((delay) => {
+    loginSweepTimers.push(setTimeout(sweep, delay));
+  });
+}
+
+(function wireLoginFieldAntiAutofill() {
+  ["login-email", "login-password"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    ["pointerdown", "mousedown", "touchstart", "focus", "keydown", "paste"].forEach((evt) => {
+      el.addEventListener(
+        evt,
+        (e) => {
+          if (e && e.isTrusted === false) return;
+          unlockLoginFormFields();
+        },
+        { passive: true }
+      );
+    });
+  });
+  window.addEventListener("pageshow", () => {
+    if (!session) {
+      clearLoginFormFields();
+    }
+  });
+})();
 
 async function resolveServerNoteId(noteId) {
   const rawId = String(noteId || "").trim();
@@ -6126,7 +6222,12 @@ if (signupGoLoginBtn) {
   signupGoLoginBtn.addEventListener("click", () => {
     const email = (document.getElementById("signup-email")?.value || "").trim().toLowerCase();
     const loginEmail = document.getElementById("login-email");
-    if (email && loginEmail) loginEmail.value = email;
+    const loginPass = document.getElementById("login-password");
+    if (email && loginEmail) {
+      unlockLoginFormFields();
+      loginEmail.value = email;
+      if (loginPass) loginPass.value = "";
+    }
     resetSignupVerifyPanel();
     switchAuthTab("login");
   });

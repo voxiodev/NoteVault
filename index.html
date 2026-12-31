@@ -562,13 +562,13 @@
               <span class="auth-desktop-inline">Email Address</span>
               <span class="auth-mobile-inline">Email</span>
             </label>
-            <input id="login-email" type="email" autocomplete="off" placeholder="name@example.com" class="auth-field-input" />
+            <input id="login-email" type="text" inputmode="email" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="name@example.com" class="auth-field-input" />
           </div>
 
           <div class="auth-field-group">
             <label for="login-password" class="auth-field-label">Password</label>
             <div class="relative">
-              <input id="login-password" type="password" autocomplete="off" placeholder="••••••••" class="auth-field-input auth-field-password" />
+              <input id="login-password" type="password" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="••••••••" class="auth-field-input auth-field-password" />
               <button type="button" id="toggle-password-btn" aria-label="Show password" aria-pressed="false" class="auth-eye-btn">
                 <svg id="eye-icon" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/>
@@ -2434,7 +2434,7 @@
   <script type="module" src="./js/note-backgrounds.js?v=160"></script>
   <script type="module" src="./js/firebase-store.js?v=169"></script>
   <script type="module" src="./js/drive-upload.js?v=169"></script>
-  <script type="module" src="./js/script.js?v=169"></script>
+  <script type="module" src="./js/script.js?v=170"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {
