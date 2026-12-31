@@ -3397,7 +3397,7 @@ async function flushPendingLocalNotes() {
     const itemMeta = getNoteMeta(item.Note_ID);
     await syncCreateNoteToServer(item.Note_ID, {
       title: item.Title,
-      category: item.Category || "General",
+      category: item.Category || "",
       content: item.Content || "",
       color: item.Color || "white",
       background: getNoteBackgroundKey(item, itemMeta),
@@ -3638,7 +3638,7 @@ function renderSidebarCategories(tagEntries, totalActiveCount, isNotNotesTab) {
   if (matchWrap) matchWrap.classList.toggle("hidden", selectedTags.length < 2);
   syncTagMatchButtons();
 
-  const entries = tagEntries.length > 0 ? tagEntries : [{ tag: "General", key: "general", count: 0 }];
+  const entries = tagEntries;
   const sidebarSig = JSON.stringify({
     total: totalActiveCount || 0,
     notNotes: Boolean(isNotNotesTab),
@@ -4788,12 +4788,15 @@ function renderWorkspace() {
         const metaRow = document.createElement("div");
         metaRow.className = "flex items-center justify-between gap-2";
 
-        const catTag = document.createElement("span");
-        catTag.className = "inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold truncate max-w-[140px]";
-        catTag.style.backgroundColor = col.badgeBg;
-        catTag.style.color = col.badgeText;
-        catTag.textContent = note.Category || "General";
-        metaRow.appendChild(catTag);
+        const trashCat = String(note.Category || "").trim();
+        if (trashCat) {
+          const catTag = document.createElement("span");
+          catTag.className = "inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold truncate max-w-[140px]";
+          catTag.style.backgroundColor = col.badgeBg;
+          catTag.style.color = col.badgeText;
+          catTag.textContent = trashCat;
+          metaRow.appendChild(catTag);
+        }
 
         const trashedDate = String(note.Trashed_At || "").split(" ")[0];
         if (trashedDate && trashedDate !== "N/A") {
@@ -5818,11 +5821,11 @@ function getEditNoteSnapshotKey() {
     syncEditorToHiddenInput();
   }
   const titleVal = (document.getElementById("edit-title") && document.getElementById("edit-title").value) || "";
-  const catVal = (document.getElementById("edit-category") && document.getElementById("edit-category").value) || "General";
+  const catVal = (document.getElementById("edit-category") && document.getElementById("edit-category").value) || "";
   const contentVal = (document.getElementById("edit-content") && document.getElementById("edit-content").value) || "";
   return JSON.stringify({
     t: titleVal.trim(),
-    c: catVal.trim() || "General",
+    c: catVal.trim(),
     b: contentVal.trim(),
     col: editColor,
     bg: editBackground,
@@ -5868,7 +5871,7 @@ function syncEditChipBar() {
       const tags = rawCat
         .split(",")
         .map((s) => s.trim())
-        .filter((s) => s && s.toLowerCase() !== "general");
+        .filter((s) => s);
       tags.forEach((tag) => {
         const chip = document.createElement("button");
         chip.type = "button";
@@ -5927,7 +5930,7 @@ function openEditModal(note, options) {
 
   document.getElementById("edit-id").value = note.Note_ID;
   document.getElementById("edit-title").value = note.Title || "";
-  document.getElementById("edit-category").value = isCollab ? "" : (note.Category || "General");
+  document.getElementById("edit-category").value = isCollab ? "" : (note.Category || "");
   document.getElementById("edit-content").value = note.Content || "";
 
   const rawContent = note.Content || "";
@@ -6634,7 +6637,7 @@ function startNewNoteFromFab(mode) {
     Date_Time: istNow,
     Updated_At: istNow,
     Title: "",
-    Category: "General",
+    Category: "",
     Content: "",
     Color: "white",
     Status: "Active",
@@ -6924,7 +6927,7 @@ document.getElementById("composer-form").addEventListener("submit", async (e) =>
   const categoryEl = document.getElementById("note-category");
   const contentEl = document.getElementById("note-content");
   const rawTitle = capitalizeFirstLetterValue((titleEl && titleEl.value ? titleEl.value : "").trim());
-  const category = (categoryEl && categoryEl.value ? categoryEl.value : "").trim() || "General";
+  const category = (categoryEl && categoryEl.value ? categoryEl.value : "").trim();
   const content = capitalizeFirstLetterValue((contentEl && contentEl.value ? contentEl.value : "").trim());
   const colorOnCreate = selectedColor;
   const pinOnCreate = Boolean(selectedPinned);
@@ -6967,7 +6970,7 @@ document.getElementById("composer-form").addEventListener("submit", async (e) =>
 
   if (titleEl) titleEl.value = "";
   if (contentEl) contentEl.value = "";
-  if (categoryEl) categoryEl.value = "General";
+  if (categoryEl) categoryEl.value = "";
   selectedColor = "white";
   selectedPinned = false;
   selectedReminderAt = "";
@@ -8675,7 +8678,7 @@ function openLabelsModal() {
   const input = document.getElementById("edit-labels-input");
   const cat = document.getElementById("edit-category");
   if (!modal || !input) return;
-  input.value = cat && cat.value && cat.value !== "General" ? cat.value : "";
+  input.value = cat && cat.value ? cat.value : "";
   modal.classList.remove("hidden");
   window.setTimeout(() => input.focus(), 50);
 }
@@ -8776,7 +8779,7 @@ function duplicateCurrentEditNote() {
   if (editChecklistMode) syncChecklistToHiddenInput();
   else syncEditorToHiddenInput();
   const title = (document.getElementById("edit-title").value || "").trim();
-  const category = (document.getElementById("edit-category").value || "").trim() || "General";
+  const category = (document.getElementById("edit-category").value || "").trim();
   const content = (document.getElementById("edit-content").value || "").trim();
   const istNow = formatIST(new Date());
   const copyId = "TEMP_" + Date.now() + "_" + Math.random().toString(36).slice(2, 7);
@@ -9160,7 +9163,7 @@ function duplicateCurrentEditNote() {
   if (labClose) labClose.addEventListener("click", closeLabelsModal);
   if (labSave) labSave.addEventListener("click", () => {
     const input = document.getElementById("edit-labels-input");
-    const nextCat = (input && input.value.trim()) || "General";
+    const nextCat = (input && input.value.trim()) || "";
     if (selectionModalTarget) {
       closeLabelsModal();
       applyLabelsToSelectedNotes(nextCat);
@@ -11956,7 +11959,7 @@ async function persistCurrentEditNote(options) {
   if (editChecklistMode) syncChecklistToHiddenInput();
   else syncEditorToHiddenInput();
   const title = document.getElementById("edit-title").value.trim();
-  const category = document.getElementById("edit-category").value.trim() || "General";
+  const category = document.getElementById("edit-category").value.trim();
   const content = document.getElementById("edit-content").value.trim();
   const nextPinned = Boolean(editPinned);
   if (!title && !content && editAttachments.length === 0) {
@@ -13385,9 +13388,9 @@ function openSelectionLabelsModal() {
   const input = document.getElementById("edit-labels-input");
   if (!modal || !input) return;
   selectionModalTarget = true;
-  const firstCat = selected[0].Category || "General";
-  const allSame = selected.every((n) => (n.Category || "General") === firstCat);
-  input.value = allSame && firstCat !== "General" ? firstCat : "";
+  const firstCat = String(selected[0].Category || "").trim();
+  const allSame = selected.every((n) => String(n.Category || "").trim() === firstCat);
+  input.value = allSame ? firstCat : "";
   modal.classList.remove("hidden");
   window.setTimeout(() => input.focus(), 50);
 }
@@ -13396,7 +13399,7 @@ async function applyLabelsToSelectedNotes(nextCategory) {
   if (!session) return;
   const selected = getSelectedActiveNotes();
   if (selected.length === 0) return;
-  const cleanCat = String(nextCategory || "").trim() || "General";
+  const cleanCat = String(nextCategory || "").trim();
   const ids = new Set(selected.map((n) => n.Note_ID));
   const istNow = formatIST(new Date());
   mutationEpoch++;
@@ -13548,7 +13551,7 @@ function copySelectedNotes() {
     const copyId = "TEMP_" + Date.now() + "_" + idx + "_" + Math.random().toString(36).slice(2, 6);
     const cleanOrigTitle = String(orig.Title || "").trim();
     const title = cleanOrigTitle ? cleanOrigTitle + " (Copy)" : "";
-    const category = String(orig.Category || "").trim() || "General";
+    const category = String(orig.Category || "").trim();
     const content = String(orig.Content || "").trim();
     const color = orig.Color || "white";
     const origMeta = getNoteMeta(orig.Note_ID);

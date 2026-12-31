@@ -899,7 +899,7 @@
                 <input id="note-title" type="text" autocapitalize="sentences" placeholder="Note title or sprint goal..." class="w-full bg-transparent text-base sm:text-lg font-display font-bold text-white placeholder:text-slate-500 focus:outline-none py-1" />
               </div>
               <div class="sm:col-span-3">
-                <input id="note-category" type="text" list="sheetkeep-categories" value="General" placeholder="Tags (e.g. Work, Urgent)" aria-label="Category or comma-separated tags" class="w-full rounded-xl border border-white/[0.09] bg-[#0E1320] px-3 py-2 text-xs font-medium text-slate-200 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none min-h-[36px]" />
+                <input id="note-category" type="text" list="sheetkeep-categories" value="" placeholder="Tags (e.g. Work, Urgent)" aria-label="Category or comma-separated tags" class="w-full rounded-xl border border-white/[0.09] bg-[#0E1320] px-3 py-2 text-xs font-medium text-slate-200 placeholder:text-slate-500 focus:border-[#6366F1] focus:outline-none min-h-[36px]" />
                 <datalist id="sheetkeep-categories">
                   <option value="General"></option>
                   <option value="Work"></option>
@@ -1602,7 +1602,7 @@
       <!-- Hidden inputs keeping full compatibility with existing logic -->
       <input id="edit-id" type="hidden" />
       <input id="edit-shared-owner" type="hidden" />
-      <input id="edit-category" type="hidden" value="General" />
+      <input id="edit-category" type="hidden" value="" />
       <h2 id="edit-modal-title" class="sr-only">Edit Note</h2>
 
       <!-- Hidden file inputs for Camera & Gallery upload to Google Drive -->
@@ -2461,9 +2461,9 @@
   <script type="module" src="./js/pwa.js?v=160"></script>
   <script type="module" src="./js/workspace-utils.js?v=179"></script>
   <script type="module" src="./js/note-backgrounds.js?v=160"></script>
-  <script type="module" src="./js/firebase-store.js?v=178"></script>
+  <script type="module" src="./js/firebase-store.js?v=184"></script>
   <script type="module" src="./js/drive-upload.js?v=173"></script>
-  <script type="module" src="./js/script.js?v=181"></script>
+  <script type="module" src="./js/script.js?v=184"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {

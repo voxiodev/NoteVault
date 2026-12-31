@@ -701,7 +701,7 @@ export function normalizeNoteData(docId, data) {
     Note_ID: clampString(noteId, 128),
     User_ID: clampString(userId, 128),
     Title: clampString(rawTitle !== undefined && rawTitle !== null ? String(rawTitle) : "", 500),
-    Category: clampString(cleanLegacyString(rawCategory) || "General", 300),
+    Category: clampString(cleanLegacyString(rawCategory), 300),
     Content: clampString(rawContent !== undefined && rawContent !== null ? String(rawContent) : "", 100000),
     Color: normalizeColor(rawColor),
     Background: normalizeBackground(rawBackground),
@@ -2026,7 +2026,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
         Note_ID: noteId,
         User_ID: uid,
         Title: cleanTitle,
-        Category: clampString(String(params.category || "General").trim() || "General", 300),
+        Category: clampString(String(params.category || "").trim(), 300),
         Content: cleanContent,
         Color: normalizeColor(params.color),
         Background: normalizeBackground(params.background),
@@ -2088,8 +2088,8 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
             : clampString(existing.Title || "", 500),
         Category:
           params.category !== undefined
-            ? clampString(String(params.category || "General").trim() || "General", 300)
-            : clampString(existing.Category || "General", 300),
+            ? clampString(String(params.category || "").trim(), 300)
+            : clampString(existing.Category || "", 300),
         Content:
           params.content !== undefined
             ? clampString(params.content, 100000)
