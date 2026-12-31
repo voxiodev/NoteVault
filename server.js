@@ -46,15 +46,20 @@ function loadPersistentSessionSecret() {
 }
 
 function resolveFirebaseProjectId() {
-  if (typeof process.env.FIREBASE_PROJECT_ID === 'string' && process.env.FIREBASE_PROJECT_ID.trim()) {
+  if (typeof process.env.FIREBASE_PROJECT_ID === "string" && process.env.FIREBASE_PROJECT_ID.trim()) {
     return process.env.FIREBASE_PROJECT_ID.trim();
   }
   try {
     const cfgSrc = fs.readFileSync(path.join(__dirname, 'js', 'firebase-config.js'), 'utf8');
-    const match = cfgSrc.match(/projectId\s*:\s*"([^"]+)"/);
-    if (match && match[1]) return match[1].trim();
+    const stripped = cfgSrc
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/^\s*\/\/.*$/gm, '');
+    const match = stripped.match(/\bprojectId\s*:\s*["']([^"']+)["']/);
+    if (match && match[1] && !/^YOUR_/i.test(match[1].trim())) {
+      return match[1].trim();
+    }
   } catch (_err) {}
-  return '';
+  return 'notevault-250e4';
 }
 
 const SESSION_KEY = deriveKey(loadPersistentSessionSecret());

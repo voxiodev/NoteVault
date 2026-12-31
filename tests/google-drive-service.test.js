@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const {
   normalizePrivateKey,
   getDriveConfig,
+  resolveFirebaseProjectId,
   detectImageMimeFromMagicBytes,
   buildDirectImageUrl,
   handleUploadRequest,
@@ -203,3 +204,9 @@ test("handleDeleteRequest verifies ownership via user doc or Drive appProperties
   assert.equal(goneRes.status, 200);
   assert.equal(goneRes.body.alreadyDeleted, true);
 });
+
+test("resolveFirebaseProjectId ignores commented placeholder and falls back to active project", () => {
+  assert.equal(resolveFirebaseProjectId({}), "notevault-250e4");
+  assert.equal(resolveFirebaseProjectId({ FIREBASE_PROJECT_ID: "custom-proj-123" }), "custom-proj-123");
+});
+
