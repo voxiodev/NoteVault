@@ -103,15 +103,57 @@ body,
   box-shadow: 0 14px 28px -12px rgba(0, 0, 0, 0.65);
 }
 
-.sortable-ghost {
-  opacity: 0.35;
-  transform: scale(0.98);
+.drag-handle {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+@media (pointer: coarse) {
+  #notes-grid .note-card {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  #notes-grid .note-card img {
+    -webkit-user-drag: none;
+    user-select: none;
+  }
+}
+
+body.dragging-note-active,
+.dragging-note-active #notes-grid {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.sortable-ghost,
+.sortable-ghost:hover {
+  opacity: 0.28;
+  transform: scale(0.97);
+  border-style: dashed !important;
+  border-color: rgba(124, 92, 255, 0.65) !important;
+  box-shadow: none !important;
 }
 
 .sortable-chosen {
-  box-shadow: 0 20px 38px -10px rgba(0, 0, 0, 0.72),
-    0 0 0 1px rgba(124, 92, 255, 0.45);
-  z-index: 20;
+  transform: scale(1.02);
+  box-shadow: 0 22px 42px -12px rgba(0, 0, 0, 0.72),
+    0 0 0 2px rgba(124, 92, 255, 0.55);
+  z-index: 30;
+}
+
+.sortable-drag,
+.sortable-fallback {
+  opacity: 0.96 !important;
+  transform: scale(1.03) rotate(0.6deg);
+  box-shadow: 0 26px 52px -12px rgba(0, 0, 0, 0.82),
+    0 0 0 2px rgba(124, 92, 255, 0.75) !important;
+  cursor: grabbing !important;
+  z-index: 9999 !important;
+  pointer-events: none;
 }
 
 @keyframes notif-enter {

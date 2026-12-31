@@ -450,6 +450,9 @@ const REMINDER_CHECK_INTERVAL_MS = 15000;
 let sortableInstance = null;
 let sortableEnabled = false;
 let sortableGridRef = null;
+let sortableWholeCardMode = false;
+let isNoteDragging = false;
+let selectionAutoAddedNoteId = "";
 let reorderTimer = null;
 let isEditingProfile = false;
 let isComposerExpanded = false;
@@ -4739,28 +4742,102 @@ function renderWorkspace() {
   setupSortable(showDragHandle && selectedNoteIds.size === 0);
 }
 
+function isMobileWholeCardDrag() {
+  if (typeof window === "undefined") return false;
+  if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) return true;
+  return Boolean(
+    window.matchMedia &&
+      window.matchMedia("(any-pointer: coarse)").matches &&
+      window.innerWidth < 1024
+  );
+}
+
+function setDraggingBodyState(active, gridEl) {
+  isNoteDragging = Boolean(active);
+  if (typeof document !== "undefined" && document.body) {
+    document.body.classList.toggle("dragging-note-active", isNoteDragging);
+  }
+  const g = gridEl || document.getElementById("notes-grid");
+  if (g) {
+    g.classList.toggle("dragging-note-active", isNoteDragging);
+  }
+}
+
 function setupSortable(enabled) {
   const grid = document.getElementById("notes-grid");
   if (!enabled || !session || typeof Sortable === "undefined" || !grid) {
     if (sortableInstance) { sortableInstance.destroy(); sortableInstance = null; }
     sortableEnabled = false;
     sortableGridRef = null;
+    sortableWholeCardMode = false;
+    setDraggingBodyState(false, grid);
     return;
   }
-  if (sortableInstance && sortableEnabled && sortableGridRef === grid) {
+  const wholeCardMode = isMobileWholeCardDrag();
+  if (
+    sortableInstance &&
+    sortableEnabled &&
+    sortableGridRef === grid &&
+    sortableWholeCardMode === wholeCardMode
+  ) {
     return;
   }
   if (sortableInstance) { sortableInstance.destroy(); sortableInstance = null; }
   sortableEnabled = true;
   sortableGridRef = grid;
-  sortableInstance = new Sortable(grid, {
-    animation: 160,
-    handle: ".drag-handle",
+  sortableWholeCardMode = wholeCardMode;
+
+  const sortableOptions = {
+    animation: 180,
+    easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
     ghostClass: "sortable-ghost",
     chosenClass: "sortable-chosen",
-    delay: 120,
+    dragClass: "sortable-drag",
+    fallbackClass: "sortable-fallback",
+    filter: "button, a, input, textarea, select",
+    preventOnFilter: false,
+    delay: 260,
     delayOnTouchOnly: true,
-    touchStartThreshold: 5,
+    touchStartThreshold: 8,
+    swapThreshold: 0.65,
+    scroll: true,
+    bubbleScroll: true,
+    scrollSensitivity: 80,
+    scrollSpeed: 16,
+    fallbackOnBody: true,
+    fallbackTolerance: 4,
+    forceFallback: wholeCardMode,
+    onChoose() {
+      if (window.getSelection) {
+        try { window.getSelection().removeAllRanges(); } catch (err) {}
+      }
+      if (wholeCardMode && typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+        try { navigator.vibrate(14); } catch (err) {}
+      }
+    },
+    onUnchoose() {
+      if (!isNoteDragging) {
+        setDraggingBodyState(false, grid);
+      }
+    },
+    onStart(evt) {
+      cancelSelectionLongPress();
+      const draggedEl = evt && evt.item;
+      const draggedId = (draggedEl && draggedEl.dataset && draggedEl.dataset.noteId) || "";
+      if (selectionAutoAddedNoteId && selectionAutoAddedNoteId === draggedId) {
+        selectedNoteIds.delete(draggedId);
+        selectionAutoAddedNoteId = "";
+        renderSelectionUI();
+      }
+      setDraggingBodyState(true, grid);
+      selectionSuppressClickUntil = Date.now() + 550;
+      if (window.getSelection) {
+        try { window.getSelection().removeAllRanges(); } catch (err) {}
+      }
+      if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+        try { navigator.vibrate(20); } catch (err) {}
+      }
+    },
     onMove(evt) {
       if (evt && evt.dragged && evt.related) {
         return (
@@ -4771,6 +4848,9 @@ function setupSortable(enabled) {
       return true;
     },
     onEnd(evt) {
+      setDraggingBodyState(false, grid);
+      selectionAutoAddedNoteId = "";
+      selectionSuppressClickUntil = Date.now() + 450;
       const draggedEl = evt && evt.item;
       const draggedIsUrgentReminder = Boolean(draggedEl && draggedEl.dataset.reminderUrgent === "true");
       const draggedIsPinned = Boolean(draggedEl && draggedEl.dataset.pinned === "true");
@@ -4814,7 +4894,13 @@ function setupSortable(enabled) {
         }
       }, 1500);
     }
-  });
+  };
+
+  if (!wholeCardMode) {
+    sortableOptions.handle = ".drag-handle";
+  }
+
+  sortableInstance = new Sortable(grid, sortableOptions);
 }
 
 async function togglePinNote(noteId) {
@@ -12571,6 +12657,7 @@ function syncSelectionStateWithNotes() {
 
 function clearNoteSelection(options) {
   cancelSelectionLongPress();
+  selectionAutoAddedNoteId = "";
   selectedNoteIds.clear();
   closeSelectionMenu();
   closeSelectionColorSheet();
@@ -12601,16 +12688,30 @@ function bindNoteCardSelectionGestures(card, noteId) {
   if (!card || !noteId || card.dataset.selBound === "1") return;
   card.dataset.selBound = "1";
 
+  const finalizeSelectionGesture = () => {
+    cancelSelectionLongPress();
+    if (!isNoteDragging && selectionAutoAddedNoteId) {
+      selectionAutoAddedNoteId = "";
+      if (selectedNoteIds.size > 0) {
+        setupSortable(false);
+      }
+    }
+  };
+
   card.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
     if (activeTab !== "notes") return;
+    if (isNoteDragging) return;
     if (e.target && e.target.closest("button, a, input, textarea, select, .drag-handle")) return;
     cancelSelectionLongPress();
-    selectionLongPressStart = { x: e.clientX, y: e.clientY, noteId, pointerId: e.pointerId };
+    selectionAutoAddedNoteId = "";
+    const isTouchGesture = e.pointerType === "touch" || e.pointerType === "pen";
+    selectionLongPressStart = { x: e.clientX, y: e.clientY, noteId, pointerId: e.pointerId, isTouchGesture };
     selectionLongPressTimer = window.setTimeout(() => {
       selectionLongPressTimer = null;
-      if (!selectionLongPressStart) return;
+      if (!selectionLongPressStart || isNoteDragging) return;
       const targetId = selectionLongPressStart.noteId;
+      const deferDisableSortable = selectionLongPressStart.isTouchGesture && sortableWholeCardMode;
       selectionLongPressStart = null;
       selectionSuppressClickUntil = Date.now() + 650;
       if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
@@ -12619,29 +12720,45 @@ function bindNoteCardSelectionGestures(card, noteId) {
       if (window.getSelection) {
         try { window.getSelection().removeAllRanges(); } catch (err) {}
       }
+      const wasAlreadySelected = selectedNoteIds.has(targetId);
       selectedNoteIds.add(targetId);
+      if (!wasAlreadySelected) {
+        selectionAutoAddedNoteId = targetId;
+      }
       renderSelectionUI();
-      setupSortable(false);
-    }, 450);
+      if (!deferDisableSortable) {
+        setupSortable(false);
+      }
+    }, 480);
   });
 
   card.addEventListener("pointermove", (e) => {
+    if (isNoteDragging) {
+      cancelSelectionLongPress();
+      return;
+    }
     if (!selectionLongPressStart || !selectionLongPressTimer) return;
     const dx = e.clientX - selectionLongPressStart.x;
     const dy = e.clientY - selectionLongPressStart.y;
-    if (Math.hypot(dx, dy) > 10) {
+    if (Math.hypot(dx, dy) > 8) {
       cancelSelectionLongPress();
     }
   });
 
-  card.addEventListener("pointerup", cancelSelectionLongPress);
-  card.addEventListener("pointercancel", cancelSelectionLongPress);
+  card.addEventListener("pointerup", finalizeSelectionGesture);
+  card.addEventListener("pointercancel", finalizeSelectionGesture);
   card.addEventListener("pointerleave", (e) => {
     if (e.pointerType === "mouse") cancelSelectionLongPress();
   });
 
   card.addEventListener("contextmenu", (e) => {
-    if (selectionLongPressTimer || selectedNoteIds.size > 0 || Date.now() < selectionSuppressClickUntil) {
+    if (
+      isNoteDragging ||
+      selectionLongPressTimer ||
+      selectedNoteIds.size > 0 ||
+      Date.now() < selectionSuppressClickUntil ||
+      isMobileWholeCardDrag()
+    ) {
       e.preventDefault();
     }
   });
@@ -12649,7 +12766,7 @@ function bindNoteCardSelectionGestures(card, noteId) {
   // In active selection mode, tapping anywhere on a card toggles its selection
   // rather than triggering nested pin/edit/share/delete/tag buttons.
   card.addEventListener("click", (e) => {
-    if (Date.now() < selectionSuppressClickUntil) {
+    if (isNoteDragging || Date.now() < selectionSuppressClickUntil) {
       e.preventDefault();
       e.stopPropagation();
       return;
