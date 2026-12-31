@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v181";
+const CACHE_VERSION = "v183";
 const SHELL_CACHE = `sheetkeep-shell-${CACHE_VERSION}`;
 const STATIC_CACHE = `sheetkeep-static-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `sheetkeep-runtime-${CACHE_VERSION}`;
@@ -9,7 +9,7 @@ const RELATIVE_SHELL_ASSETS = [
   "./index.html",
   "./manifest.json?v=160",
   "./css/tailwind.css?v=160",
-  "./css/style.css?v=181",
+  "./css/style.css?v=183",
   "./js/auth-session.js?v=165",
   "./js/pwa.js?v=160",
   "./js/workspace-utils.js?v=179",
