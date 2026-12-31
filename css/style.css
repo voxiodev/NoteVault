@@ -70,6 +70,30 @@ body,
   }
 }
 
+/* Dense masonry packing for Home/Workspace notes grid (keeps DOM order & SortableJS intact) */
+#notes-grid.notes-masonry {
+  --masonry-row: 4px;
+  --masonry-gap: 12px;
+  display: grid;
+  grid-auto-rows: var(--masonry-row);
+  grid-auto-flow: row dense;
+  row-gap: 0 !important;
+  column-gap: var(--masonry-gap);
+  align-items: start;
+}
+
+@media (min-width: 640px) {
+  #notes-grid.notes-masonry {
+    --masonry-gap: 16px;
+  }
+}
+
+#notes-grid.notes-masonry > .note-card {
+  min-width: 0;
+  width: 100%;
+  align-self: start;
+}
+
 .note-card-title-clamp {
   display: -webkit-box;
   -webkit-box-orient: vertical;

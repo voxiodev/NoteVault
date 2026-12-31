@@ -453,6 +453,10 @@ let sortableGridRef = null;
 let sortableWholeCardMode = false;
 let isNoteDragging = false;
 let selectionAutoAddedNoteId = "";
+let notesMasonryRaf = 0;
+let notesMasonryResizeObserver = null;
+let notesMasonryObservedGrid = null;
+let notesMasonryListenersBound = false;
 let reorderTimer = null;
 let isEditingProfile = false;
 let isComposerExpanded = false;
@@ -3738,6 +3742,90 @@ function reconcileGridCards(grid, entries) {
       grid.insertBefore(node, cursor);
     }
   });
+
+  if (grid.id === "notes-grid") {
+    applyNotesMasonryLayout(grid);
+    scheduleNotesMasonryLayout(grid);
+  }
+}
+
+const NOTES_MASONRY_ROW_PX = 4;
+
+function ensureNotesMasonryListeners(grid) {
+  if (typeof window === "undefined") return;
+  if (!notesMasonryListenersBound) {
+    notesMasonryListenersBound = true;
+    window.addEventListener("resize", () => scheduleNotesMasonryLayout());
+    window.addEventListener("orientationchange", () => scheduleNotesMasonryLayout());
+    if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+      document.fonts.ready.then(() => scheduleNotesMasonryLayout()).catch(() => {});
+    }
+  }
+  if (grid && grid.dataset.masonryLoadBound !== "1") {
+    grid.dataset.masonryLoadBound = "1";
+    grid.addEventListener("load", () => scheduleNotesMasonryLayout(grid), true);
+  }
+  if (typeof ResizeObserver === "function" && grid) {
+    if (!notesMasonryResizeObserver || notesMasonryObservedGrid !== grid) {
+      if (notesMasonryResizeObserver) {
+        try { notesMasonryResizeObserver.disconnect(); } catch (err) {}
+      }
+      notesMasonryObservedGrid = grid;
+      notesMasonryResizeObserver = new ResizeObserver(() => {
+        if (!isNoteDragging) {
+          scheduleNotesMasonryLayout(grid);
+        }
+      });
+    }
+  }
+}
+
+function applyNotesMasonryLayout(gridEl) {
+  const grid = gridEl || (typeof document !== "undefined" ? document.getElementById("notes-grid") : null);
+  if (!grid || isNoteDragging) return;
+  if (!grid.classList.contains("notes-masonry")) {
+    grid.classList.add("notes-masonry");
+  }
+  ensureNotesMasonryListeners(grid);
+
+  const cards = Array.from(grid.children).filter(
+    (el) => el && el.classList && el.classList.contains("note-card")
+  );
+  if (cards.length === 0) return;
+
+  const computed = typeof window !== "undefined" ? window.getComputedStyle(grid) : null;
+  const parsedGap = computed ? parseFloat(computed.columnGap) : NaN;
+  const fallbackGap = typeof window !== "undefined" && window.innerWidth >= 640 ? 16 : 12;
+  const gapPx = Number.isFinite(parsedGap) ? parsedGap : fallbackGap;
+
+  // Read phase: measure natural un-transformed heights first to avoid layout thrashing
+  const heights = cards.map((card) => card.offsetHeight);
+
+  // Write phase: assign exact masonry row spans (exact gap with 4px tracks)
+  for (let i = 0; i < cards.length; i++) {
+    const card = cards[i];
+    const h = heights[i];
+    if (h <= 0) continue;
+    const span = Math.max(1, Math.ceil((h + gapPx) / NOTES_MASONRY_ROW_PX));
+    const nextGridRowEnd = "span " + span;
+    if (card.style.gridRowEnd !== nextGridRowEnd) {
+      card.style.gridRowEnd = nextGridRowEnd;
+    }
+    if (notesMasonryResizeObserver && card.dataset.masonryObserved !== "1") {
+      card.dataset.masonryObserved = "1";
+      try { notesMasonryResizeObserver.observe(card); } catch (err) {}
+    }
+  }
+}
+
+function scheduleNotesMasonryLayout(gridEl) {
+  if (typeof window === "undefined" || isNoteDragging) return;
+  if (notesMasonryRaf) return;
+  const target = gridEl || document.getElementById("notes-grid");
+  notesMasonryRaf = window.requestAnimationFrame(() => {
+    notesMasonryRaf = 0;
+    applyNotesMasonryLayout(target);
+  });
 }
 
 function renderWorkspace() {
@@ -4851,6 +4939,7 @@ function setupSortable(enabled) {
       setDraggingBodyState(false, grid);
       selectionAutoAddedNoteId = "";
       selectionSuppressClickUntil = Date.now() + 450;
+      scheduleNotesMasonryLayout(grid);
       const draggedEl = evt && evt.item;
       const draggedIsUrgentReminder = Boolean(draggedEl && draggedEl.dataset.reminderUrgent === "true");
       const draggedIsPinned = Boolean(draggedEl && draggedEl.dataset.pinned === "true");

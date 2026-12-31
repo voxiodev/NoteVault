@@ -48,7 +48,7 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./css/tailwind.css?v=160" />
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=174" />
+  <link rel="stylesheet" href="./css/style.css?v=175" />
   <!-- OneSignal Web Push Notifications (v16 SDK) -->
   <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
   <script>
@@ -957,7 +957,7 @@
         <div id="category-filters" class="hidden lg:hidden w-full max-w-full min-w-0 flex items-center gap-2 overflow-x-auto overflow-y-hidden overscroll-x-contain touch-pan-x pb-1.5 select-none"></div>
 
         <!-- Bento Notes Grid (2 columns on mobile like mockup, 3 columns on desktop) -->
-        <div id="notes-grid" class="grid grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4 items-start"></div>
+        <div id="notes-grid" class="notes-masonry grid grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 gap-x-3 sm:gap-x-4 items-start"></div>
 
         <!-- Empty State -->
         <div id="empty-state" class="hidden rounded-2xl border border-dashed border-white/[0.12] bg-[#131926]/70 px-6 py-14 text-center">
@@ -2434,7 +2434,7 @@
   <script type="module" src="./js/note-backgrounds.js?v=160"></script>
   <script type="module" src="./js/firebase-store.js?v=169"></script>
   <script type="module" src="./js/drive-upload.js?v=173"></script>
-  <script type="module" src="./js/script.js?v=174"></script>
+  <script type="module" src="./js/script.js?v=175"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {
