@@ -1837,6 +1837,14 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
       const avatarDriveFileId = cleanLegacyString(
         params.avatarDriveFileId || params.fileId || extractAvatarDriveFileId(rawUrl)
       );
+      const rawUserDoc = await firestoreOps.getDocById("users", check.userDoc.id);
+      const existingData = rawUserDoc && rawUserDoc.data ? rawUserDoc.data : {};
+      const previousAvatarDriveFileId =
+        cleanLegacyString(existingData.avatarDriveFileId || existingData.avatarFileId) ||
+        extractAvatarDriveFileId(existingData.avatarUrl) ||
+        extractAvatarDriveFileId(existingData.avatarURL) ||
+        extractAvatarDriveFileId(existingData.avatar_url) ||
+        "";
 
       await firestoreOps.updateDocById("users", check.userDoc.id, {
         avatarUrl: rawUrl,
@@ -1845,6 +1853,10 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
         avatarData: "",
         avatarDriveFileId,
         avatarFileId: avatarDriveFileId,
+        previousAvatarDriveFileId:
+          previousAvatarDriveFileId && previousAvatarDriveFileId !== avatarDriveFileId
+            ? previousAvatarDriveFileId
+            : "",
         avatarRemoved: false,
         updatedAt: formatIST(new Date(nowFn()))
       });
@@ -1855,6 +1867,10 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
         data: {
           avatarUrl: rawUrl,
           avatarDriveFileId,
+          previousAvatarDriveFileId:
+            previousAvatarDriveFileId && previousAvatarDriveFileId !== avatarDriveFileId
+              ? previousAvatarDriveFileId
+              : "",
           avatarRemoved: false
         }
       };
@@ -1885,6 +1901,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
         avatarData: "",
         avatarDriveFileId: "",
         avatarFileId: "",
+        previousAvatarDriveFileId: "",
         avatarRemoved: true,
         updatedAt: formatIST(new Date(nowFn()))
       });

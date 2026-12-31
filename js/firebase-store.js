@@ -49,7 +49,7 @@ import {
   createFirestoreBackend,
   mapFirebaseAuthErrorMessage,
   mapGoogleAuthErrorMessage
-} from "./firebase-backend-core.js?v=165";
+} from "./firebase-backend-core.js?v=169";
 
 const OperationType = {
   CREATE: "create",
@@ -88,7 +88,6 @@ const firebaseApp = existingApp || initializeApp(FIREBASE_CONFIG, "notevault");
 const db = getFirestore(firebaseApp);
 const auth = getAuth(firebaseApp);
 const googleProvider = new GoogleAuthProvider();
-googleProvider.addScope("https://www.googleapis.com/auth/drive");
 googleProvider.setCustomParameters({ prompt: "select_account" });
 
 async function testConnection() {
@@ -540,6 +539,23 @@ async function reauthenticateAndDeleteAccount(options = {}) {
       };
     }
 
+    // Delete stored profile photo via server endpoint while session token is still valid
+    const avatarDriveFileId = String(options.avatarDriveFileId || "").trim();
+    if (
+      avatarDriveFileId &&
+      typeof window !== "undefined" &&
+      window.SheetKeepDrive &&
+      typeof window.SheetKeepDrive.deleteDriveFile === "function"
+    ) {
+      try {
+        await window.SheetKeepDrive.deleteDriveFile(avatarDriveFileId, {
+          userId,
+          sessionToken,
+          keepTombstoneOnError: true
+        });
+      } catch (_driveErr) {}
+    }
+
     // Delete Firestore user data while session token is valid
     const dbDeleteRes = await backend.handleApiPost({
       action: "delete_account_verified",
@@ -580,13 +596,14 @@ async function reauthenticateAndDeleteAccount(options = {}) {
     };
   }
 
-  return backend.handleApiPost({
+  const legacyRes = await backend.handleApiPost({
     action: "delete_account",
     userId,
     sessionToken,
     email,
     password
   });
+  return legacyRes;
 }
 
 async function signOutFirebaseAuth() {
@@ -616,19 +633,6 @@ async function signInWithGooglePopup(options = {}) {
       message: "Could not retrieve your Gmail address from Google. Please try again."
     };
   }
-
-  try {
-    const oauthCred = GoogleAuthProvider.credentialFromResult(credential);
-    if (
-      oauthCred &&
-      oauthCred.accessToken &&
-      typeof window !== "undefined" &&
-      window.SheetKeepDrive &&
-      typeof window.SheetKeepDrive.setAccessToken === "function"
-    ) {
-      window.SheetKeepDrive.setAccessToken(oauthCred.accessToken, fbUser);
-    }
-  } catch (_tokenErr) {}
 
   const resolvedSubId = await resolveSubscriptionId(options);
   const theme = String(options.theme || "").trim().toLowerCase() === "light" ? "light" : "dark";

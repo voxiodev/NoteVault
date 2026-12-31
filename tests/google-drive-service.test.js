@@ -1,0 +1,205 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const {
+  normalizePrivateKey,
+  getDriveConfig,
+  detectImageMimeFromMagicBytes,
+  buildDirectImageUrl,
+  handleUploadRequest,
+  handleDeleteRequest
+} = require("../lib/google-drive-service");
+
+const VALID_JPEG = Buffer.from([
+  0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x02, 0x03
+]);
+
+const VALID_ENV = {
+  GOOGLE_SERVICE_ACCOUNT_EMAIL: "notevault-bot@example-project.iam.gserviceaccount.com",
+  GOOGLE_PRIVATE_KEY: "\"-----BEGIN PRIVATE KEY-----\\nabc123\\n-----END PRIVATE KEY-----\\n\"",
+  GOOGLE_DRIVE_FOLDER_ID: "1xcUgdz01v8DIcY06N9hNgMhEEb4jte_H"
+};
+
+const SILENT_LOGGER = { log() {}, info() {}, warn() {}, error() {} };
+
+test("normalizePrivateKey unescapes newlines and trims wrapping quotes", () => {
+  const key = normalizePrivateKey(VALID_ENV.GOOGLE_PRIVATE_KEY);
+  assert.equal(key, "-----BEGIN PRIVATE KEY-----\nabc123\n-----END PRIVATE KEY-----\n");
+});
+
+test("getDriveConfig reports missing required environment variables", () => {
+  const res = getDriveConfig({ GOOGLE_DRIVE_FOLDER_ID: "1xcUgdz01v8DIcY06N9hNgMhEEb4jte_H" });
+  assert.equal(res.ok, false);
+  assert.deepEqual(res.missing, ["GOOGLE_SERVICE_ACCOUNT_EMAIL", "GOOGLE_PRIVATE_KEY"]);
+});
+
+test("detectImageMimeFromMagicBytes accepts valid image headers and rejects spoofed bytes", () => {
+  assert.equal(detectImageMimeFromMagicBytes(VALID_JPEG), "image/jpeg");
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+  assert.equal(detectImageMimeFromMagicBytes(png), "image/png");
+  const gif = Buffer.from("GIF89a000000");
+  assert.equal(detectImageMimeFromMagicBytes(gif), "image/gif");
+  const webp = Buffer.from("RIFF0000WEBP");
+  assert.equal(detectImageMimeFromMagicBytes(webp), "image/webp");
+  assert.equal(detectImageMimeFromMagicBytes(Buffer.from("<script>alert(1)</script>")), "");
+});
+
+test("handleUploadRequest uploads image to configured Drive folder, sets anyone reader permission, and returns direct URL", async () => {
+  let createArgs = null;
+  let permArgs = null;
+
+  const result = await handleUploadRequest(
+    { method: "POST", headers: { host: "note-vault-tau-one.vercel.app" } },
+    {
+      env: VALID_ENV,
+      logger: SILENT_LOGGER,
+      parsedUpload: {
+        fields: { userId: "user_1", sessionToken: "tok_1", name: "my-avatar.jpg" },
+        file: { filename: "my-avatar.jpg", mimeType: "image/jpeg", buffer: VALID_JPEG }
+      },
+      sessionVerifier: async () => ({ ok: true, userId: "user_1", ownedAvatarIds: new Set() }),
+      driveClientFactory: () => ({
+        files: {
+          async create(args) {
+            createArgs = args;
+            return {
+              data: {
+                id: "uploadedFileId_001",
+                name: "my-avatar.jpg",
+                mimeType: "image/jpeg",
+                size: String(VALID_JPEG.length),
+                parents: [VALID_ENV.GOOGLE_DRIVE_FOLDER_ID]
+              }
+            };
+          }
+        },
+        permissions: {
+          async create(args) {
+            permArgs = args;
+            return { data: { id: "anyoneWithLink" } };
+          }
+        }
+      })
+    }
+  );
+
+  assert.equal(result.status, 200);
+  assert.equal(result.body.success, true);
+  assert.equal(result.body.fileId, "uploadedFileId_001");
+  assert.equal(result.body.url, buildDirectImageUrl("uploadedFileId_001"));
+  assert.deepEqual(createArgs.requestBody.parents, [VALID_ENV.GOOGLE_DRIVE_FOLDER_ID]);
+  assert.equal(createArgs.requestBody.appProperties.ownerUserId, "user_1");
+  assert.deepEqual(permArgs.requestBody, { role: "reader", type: "anyone" });
+  assert.equal(permArgs.fileId, "uploadedFileId_001");
+});
+
+test("handleUploadRequest rejects spoofed non-image bytes and missing credentials", async () => {
+  const unconfigured = await handleUploadRequest(
+    { method: "POST", headers: {} },
+    { env: {}, logger: SILENT_LOGGER }
+  );
+  assert.equal(unconfigured.status, 503);
+  assert.equal(unconfigured.body.code, "UPLOAD_NOT_CONFIGURED");
+
+  const spoofed = await handleUploadRequest(
+    { method: "POST", headers: {} },
+    {
+      env: VALID_ENV,
+      logger: SILENT_LOGGER,
+      parsedUpload: {
+        fields: { userId: "user_1", sessionToken: "tok_1" },
+        file: { filename: "fake.jpg", mimeType: "image/jpeg", buffer: Buffer.from("not-really-an-image-bytes") }
+      },
+      sessionVerifier: async () => ({ ok: true, userId: "user_1", ownedAvatarIds: new Set() })
+    }
+  );
+  assert.equal(spoofed.status, 400);
+  assert.equal(spoofed.body.code, "INVALID_FILE_TYPE");
+});
+
+test("handleDeleteRequest verifies ownership via user doc or Drive appProperties and deletes file", async () => {
+  const deletedIds = [];
+
+  // 1. Owned via Firestore user doc
+  const ownRes = await handleDeleteRequest(
+    { method: "POST", headers: {}, query: {} },
+    {
+      env: VALID_ENV,
+      logger: SILENT_LOGGER,
+      body: { fileId: "ownedAvatar_12345", userId: "user_1", sessionToken: "tok_1" },
+      sessionVerifier: async () => ({
+        ok: true,
+        userId: "user_1",
+        ownedAvatarIds: new Set(["ownedAvatar_12345"])
+      }),
+      driveClientFactory: () => ({
+        files: {
+          async delete({ fileId }) {
+            deletedIds.push(fileId);
+          }
+        }
+      })
+    }
+  );
+  assert.equal(ownRes.status, 200);
+  assert.equal(ownRes.body.deleted, true);
+  assert.deepEqual(deletedIds, ["ownedAvatar_12345"]);
+
+  // 2. Rejects deleting another user's file
+  const forbiddenRes = await handleDeleteRequest(
+    { method: "POST", headers: {}, query: {} },
+    {
+      env: VALID_ENV,
+      logger: SILENT_LOGGER,
+      body: { fileId: "otherUsersFile_999", userId: "user_1", sessionToken: "tok_1" },
+      sessionVerifier: async () => ({
+        ok: true,
+        userId: "user_1",
+        ownedAvatarIds: new Set()
+      }),
+      driveClientFactory: () => ({
+        files: {
+          async get() {
+            return {
+              data: {
+                id: "otherUsersFile_999",
+                parents: [VALID_ENV.GOOGLE_DRIVE_FOLDER_ID],
+                appProperties: { ownerUserId: "user_2" }
+              }
+            };
+          },
+          async delete() {
+            throw new Error("Should not delete unauthorized file");
+          }
+        }
+      })
+    }
+  );
+  assert.equal(forbiddenRes.status, 403);
+  assert.equal(forbiddenRes.body.code, "FORBIDDEN");
+
+  // 3. Treats Drive 404 as already deleted
+  const goneRes = await handleDeleteRequest(
+    { method: "DELETE", headers: {}, query: { fileId: "missingFile_12345" } },
+    {
+      env: VALID_ENV,
+      logger: SILENT_LOGGER,
+      body: { userId: "user_1", sessionToken: "tok_1" },
+      sessionVerifier: async () => ({
+        ok: true,
+        userId: "user_1",
+        ownedAvatarIds: new Set(["missingFile_12345"])
+      }),
+      driveClientFactory: () => ({
+        files: {
+          async delete() {
+            const err = new Error("File not found");
+            err.code = 404;
+            throw err;
+          }
+        }
+      })
+    }
+  );
+  assert.equal(goneRes.status, 200);
+  assert.equal(goneRes.body.alreadyDeleted, true);
+});

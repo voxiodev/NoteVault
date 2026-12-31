@@ -351,6 +351,42 @@ app.post('/api/schedule-notification', async (req, res) => {
   return res.status(result.status).json(result.body);
 });
 
+app.post('/api/upload', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const { handleUploadRequest } = require('./lib/google-drive-service');
+  const result = await handleUploadRequest(req, { env: process.env });
+  if (result.headers && typeof result.headers === 'object') {
+    for (const [key, value] of Object.entries(result.headers)) {
+      res.setHeader(key, value);
+    }
+  }
+  return res.status(result.status).json(result.body);
+});
+
+app.route('/api/delete')
+  .post(async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const { handleDeleteRequest } = require('./lib/google-drive-service');
+    const result = await handleDeleteRequest(req, { env: process.env, body: req.body || {} });
+    if (result.headers && typeof result.headers === 'object') {
+      for (const [key, value] of Object.entries(result.headers)) {
+        res.setHeader(key, value);
+      }
+    }
+    return res.status(result.status).json(result.body);
+  })
+  .delete(async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const { handleDeleteRequest } = require('./lib/google-drive-service');
+    const result = await handleDeleteRequest(req, { env: process.env, body: req.body || {} });
+    if (result.headers && typeof result.headers === 'object') {
+      for (const [key, value] of Object.entries(result.headers)) {
+        res.setHeader(key, value);
+      }
+    }
+    return res.status(result.status).json(result.body);
+  });
+
 app.get('/js/package.json', (_req, res) => res.status(404).end());
 app.use('/css', express.static(path.join(__dirname, 'css'), noCacheStaticOptions));
 app.use('/js', express.static(path.join(__dirname, 'js'), noCacheStaticOptions));
