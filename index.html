@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -27,22 +27,64 @@
       window.__deferredPWAInstallPrompt = e;
     });
     (function () {
+      var root = document.documentElement;
+      var meta = document.querySelector('meta[name="theme-color"]');
       try {
-        var hasSession = Boolean(window.localStorage.getItem('sheetkeep_auth_session'));
+        var rawSession = window.localStorage.getItem('sheetkeep_auth_session');
+        var hasSession = Boolean(rawSession);
         var isShareView = /(?:^|[?&])share=/.test(window.location.search || '') || /\/share\/[A-Za-z0-9_-]{12,128}\/?$/.test(window.location.pathname || '');
         if (!hasSession && !isShareView) {
-          document.documentElement.classList.remove('dark');
-          document.documentElement.classList.add('light-mode', 'auth-white');
-          document.documentElement.dataset.theme = 'light';
-          var meta = document.querySelector('meta[name="theme-color"]');
+          root.classList.remove('dark');
+          root.classList.add('light-mode', 'auth-white');
+          root.dataset.theme = 'light';
+          root.dataset.themeMode = 'light';
+          root.style.setProperty('--bg-canvas', '#FFFFFF');
           if (meta) meta.setAttribute('content', '#FFFFFF');
+          return;
         }
+        var storedTheme = '';
+        try {
+          storedTheme = String(window.localStorage.getItem('sheetkeep_theme') || '').trim().toLowerCase();
+        } catch (_e1) {}
+        if (storedTheme !== 'light' && storedTheme !== 'dark' && storedTheme !== 'system' && rawSession) {
+          try {
+            var parsedSession = JSON.parse(rawSession);
+            var sessTheme = parsedSession && parsedSession.theme ? String(parsedSession.theme).trim().toLowerCase() : '';
+            if (sessTheme === 'light' || sessTheme === 'dark' || sessTheme === 'system') {
+              storedTheme = sessTheme;
+            }
+          } catch (_e2) {}
+        }
+        var mode = (storedTheme === 'light' || storedTheme === 'dark' || storedTheme === 'system') ? storedTheme : 'system';
+        var prefersDark = true;
+        try {
+          prefersDark = Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        } catch (_e3) {}
+        var effective = mode === 'system' ? (prefersDark ? 'dark' : 'light') : mode;
+        var isDark = effective === 'dark';
+        root.classList.remove('auth-white');
+        root.classList.toggle('dark', isDark);
+        root.classList.toggle('light-mode', !isDark);
+        root.dataset.theme = effective;
+        root.dataset.themeMode = mode;
+        root.style.setProperty('--bg-canvas', isDark ? '#0B0F17' : '#F8FAFC');
+        if (meta) meta.setAttribute('content', isDark ? '#0B0F17' : '#FFFFFF');
       } catch (e) {
-        document.documentElement.classList.remove('dark');
-        document.documentElement.classList.add('light-mode', 'auth-white');
+        root.classList.remove('dark');
+        root.classList.add('light-mode', 'auth-white');
+        root.dataset.theme = 'light';
+        root.style.setProperty('--bg-canvas', '#FFFFFF');
+        if (meta) meta.setAttribute('content', '#FFFFFF');
       }
     })();
   </script>
+  <style>
+    html.light-mode, html.light-mode body, html.light-mode #app-body { background-color: #F8FAFC; color: #0F172A; }
+    html.auth-white, html.auth-white body, html.auth-white #app-body { background-color: #FFFFFF; color: #0F172A; }
+    html.dark, html.dark body, html.dark #app-body { background-color: #0B0F17; color: #F1F5F9; }
+    html.light-mode #auth-loading-screen p { color: #334155; }
+    html.light-mode #auth-loading-screen > div { box-shadow: 0 12px 30px -12px rgba(15, 23, 42, 0.16); }
+  </style>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
@@ -2463,7 +2505,7 @@
   <script type="module" src="./js/note-backgrounds.js?v=160"></script>
   <script type="module" src="./js/firebase-store.js?v=184"></script>
   <script type="module" src="./js/drive-upload.js?v=173"></script>
-  <script type="module" src="./js/script.js?v=184"></script>
+  <script type="module" src="./js/script.js?v=185"></script>
   <script>
     // Watchdog: guarantee loading screen never stays stuck on any device
     window.setTimeout(function () {

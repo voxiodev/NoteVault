@@ -12858,7 +12858,9 @@ const initialLocalSession =
     ? window.SheetKeepAuth.loadPersistedSession(safeStorage)
     : null;
 if (initialLocalSession) {
-  applyTheme(initialLocalSession.theme || safeStorage.get("sheetkeep_theme") || "system");
+  const storedBootTheme = safeStorage.get("sheetkeep_theme");
+  const hasStoredBootTheme = storedBootTheme === "light" || storedBootTheme === "dark" || storedBootTheme === "system";
+  applyTheme(hasStoredBootTheme ? storedBootTheme : (initialLocalSession.theme || "system"));
 } else {
   currentTheme = normalizeThemeMode(safeStorage.get("sheetkeep_theme"));
   ensureSystemThemeListener();
