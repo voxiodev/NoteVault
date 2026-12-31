@@ -1004,8 +1004,10 @@
       }
 
       // ---- View Switcher ----
-      function showView(view) {
+      let currentLoginView = "login";
+      function showView(view, options) {
         const normalized = view === "signup" || view === "forgot" ? view : "login";
+        currentLoginView = normalized;
         const forms = {
           signup: document.getElementById("signup-form"),
           login: document.getElementById("login-form"),
@@ -1039,7 +1041,20 @@
           sHead.innerHTML = isLoggedOutParam ? "You have been safely<br />logged out." : "Capture your thoughts,<br />anywhere.";
           sSub.innerHTML = "Organize your notes, ideas, and tasks<br />in one secure place.";
         }
+        if (!(options && options.fromBack) && normalized !== "login" && window.history && typeof window.history.pushState === "function") {
+          try {
+            if (!window.history.state || !window.history.state.nvLoginGuard) {
+              window.history.pushState({ nvLoginGuard: true }, "");
+            }
+          } catch (_) {}
+        }
       }
+
+      window.addEventListener("popstate", () => {
+        if (currentLoginView !== "login") {
+          showView("login", { fromBack: true });
+        }
+      });
 
       // Navigation & eye toggles
       document.querySelectorAll("[data-go]").forEach((btn) => {

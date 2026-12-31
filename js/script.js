@@ -2003,8 +2003,12 @@ function resetForgotResetPanel() {
   if (sentEmail) sentEmail.textContent = "";
 }
 
-function switchAuthTab(tab) {
+let activeAuthTab = "login";
+let workspaceTabHistory = [];
+
+function switchAuthTab(tab, options) {
   const normalized = tab === "signup" || tab === "forgot" ? tab : "login";
+  activeAuthTab = normalized;
   const titleEl = document.getElementById("auth-card-title");
   const subEl = document.getElementById("auth-card-subtitle");
   const storyHeadingEl = document.getElementById("auth-story-heading");
@@ -2051,6 +2055,9 @@ function switchAuthTab(tab) {
     if (subEl) subEl.textContent = "Enter your registered email address to receive a password reset link.";
     if (storyHeadingEl) storyHeadingEl.textContent = "Reset your password";
     if (storySubEl) storySubEl.innerHTML = "We will help you get back to your notes<br />safely.";
+  }
+  if (!(options && options.fromBack) && typeof syncAppBackHistoryGuard === "function") {
+    syncAppBackHistoryGuard();
   }
 }
 
@@ -2448,6 +2455,9 @@ function showProfileSubpage(panelId, customTitle) {
         mainEl.scrollTop = 0;
       }
     }
+    if (typeof syncAppBackHistoryGuard === "function") {
+      syncAppBackHistoryGuard();
+    }
   }
 }
 
@@ -2698,11 +2708,10 @@ async function restoreSessionOnLoad() {
       : { authenticated: false, session: null };
 
     if (result && result.authenticated && result.session) {
-      const savedTab = safeStorage.get("sheetkeep_active_tab");
-      const validTab = savedTab === "trash" || savedTab === "profile" || savedTab === "shared" || savedTab === "archive" ? savedTab : "notes";
+      safeStorage.remove("sheetkeep_active_tab");
       enterWorkspace(result.session, 0, {
         skipPersist: false,
-        initialTab: validTab
+        initialTab: "notes"
       });
       return;
     }
@@ -2717,12 +2726,29 @@ async function restoreSessionOnLoad() {
   }
 }
 
-function setWorkspaceTab(tab) {
+function setWorkspaceTab(tab, options) {
+  const opts = options && typeof options === "object" ? options : {};
+  const prevTab = activeTab;
   if (typeof clearNoteSelection === "function" && selectedNoteIds.size > 0) {
     clearNoteSelection({ skipRender: true });
   }
+  if (!opts.fromBack && !opts.skipHistory) {
+    if (tab === "notes") {
+      workspaceTabHistory = [];
+    } else if (prevTab && prevTab !== tab && session) {
+      if (workspaceTabHistory.length === 0 && prevTab !== "notes") {
+        workspaceTabHistory.push("notes");
+      }
+      if (workspaceTabHistory[workspaceTabHistory.length - 1] !== prevTab) {
+        workspaceTabHistory.push(prevTab);
+        if (workspaceTabHistory.length > 15) {
+          workspaceTabHistory = ["notes"].concat(workspaceTabHistory.slice(-14));
+        }
+      }
+    }
+  }
   activeTab = tab;
-  if (session) safeStorage.set("sheetkeep_active_tab", tab);
+  safeStorage.remove("sheetkeep_active_tab");
   const isNotes = tab === "notes";
   const isShared = tab === "shared";
   const isArchive = tab === "archive";
@@ -2806,6 +2832,9 @@ function setWorkspaceTab(tab) {
   renderWorkspace();
   if (isShared && navigator.onLine !== false) {
     fetchSharedWithMe();
+  }
+  if (!opts.fromBack && typeof syncAppBackHistoryGuard === "function") {
+    syncAppBackHistoryGuard();
   }
 }
 
@@ -2902,8 +2931,9 @@ function enterWorkspace(authData, purgedCount, options) {
   setProfileEditMode(false);
 
   notes = loadCache();
+  workspaceTabHistory = [];
   setComposerExpanded(false);
-  setWorkspaceTab(startTab);
+  setWorkspaceTab(startTab, { skipHistory: true });
 
   if (purgedCount && purgedCount > 0) {
     notify("info", "Recycle Bin Cleaned", "Removed " + purgedCount + " expired note(s) from Recycle Bin.");
@@ -2940,6 +2970,7 @@ async function logoutUser(options) {
   notes = [];
   sharedWithMe = [];
   ownedSharesMap = new Map();
+  workspaceTabHistory = [];
   safeStorage.remove("sheetkeep_active_tab");
 
   // Only clear frontend session credentials on logout (manual or auto-logout).
@@ -3008,7 +3039,7 @@ async function logoutUser(options) {
       const nextUrl = new URL(window.location.href);
       nextUrl.searchParams.delete("view");
       nextUrl.searchParams.set("logged_out", "true");
-      window.history.replaceState({}, "", nextUrl.pathname + nextUrl.search + nextUrl.hash);
+      window.history.replaceState({ noteVaultNavRoot: true }, "", nextUrl.pathname + nextUrl.search + nextUrl.hash);
     } catch (e) {}
   }
   clearLoginFormFields();
@@ -5736,13 +5767,8 @@ function openEditModal(note, options) {
   if (scrollBody) scrollBody.scrollTop = 0;
   document.body.classList.add("overflow-hidden");
 
-  if (wasHidden && window.history && typeof window.history.pushState === "function") {
-    try {
-      notePagePushedHistory = true;
-      window.history.pushState({ sheetkeepNotePage: true, noteId: note.Note_ID }, "");
-    } catch (e) {
-      notePagePushedHistory = false;
-    }
+  if (wasHidden && typeof syncAppBackHistoryGuard === "function") {
+    syncAppBackHistoryGuard();
   }
 
   setEditModalMode(options && options.mode === "view" ? "view" : (isTrashNote ? "view" : "edit"));
@@ -6459,6 +6485,9 @@ document.getElementById("search-input").addEventListener("input", (e) => {
     setWorkspaceTab("notes");
     return;
   }
+  if (e.target.value.trim() && typeof syncAppBackHistoryGuard === "function") {
+    syncAppBackHistoryGuard();
+  }
   renderWorkspace();
 });
 document.getElementById("mobile-search-input").addEventListener("input", (e) => {
@@ -6466,6 +6495,9 @@ document.getElementById("mobile-search-input").addEventListener("input", (e) => 
   if (activeTab === "profile" && e.target.value.trim()) {
     setWorkspaceTab("notes");
     return;
+  }
+  if (e.target.value.trim() && typeof syncAppBackHistoryGuard === "function") {
+    syncAppBackHistoryGuard();
   }
   renderWorkspace();
 });
@@ -6540,6 +6572,9 @@ function setComposerExpanded(expanded) {
     }
   }
   syncMobileNavState();
+  if (isComposerExpanded && typeof syncAppBackHistoryGuard === "function") {
+    syncAppBackHistoryGuard();
+  }
 }
 
 const composerExpandText = document.getElementById("composer-expand-text");
@@ -6742,16 +6777,7 @@ function closeEditModal(options) {
   }
   notePage.classList.add("hidden");
   document.body.classList.remove("overflow-hidden");
-  if (notePagePushedHistory && !opts.fromPopstate) {
-    notePagePushedHistory = false;
-    try {
-      if (window.history && window.history.state && window.history.state.sheetkeepNotePage) {
-        window.history.back();
-      }
-    } catch (e) {}
-  } else if (opts.fromPopstate) {
-    notePagePushedHistory = false;
-  }
+  notePagePushedHistory = false;
 }
 document.getElementById("edit-cancel-btn").addEventListener("click", () => closeEditModal({ skipAutoSave: true }));
 document.getElementById("edit-close-x").addEventListener("click", () => closeEditModal());
@@ -11270,22 +11296,217 @@ if (sharedEditForm) {
   });
 }
 
-window.addEventListener("popstate", () => {
-  const notePage = document.getElementById("edit-modal");
-  if (notePage && !notePage.classList.contains("hidden")) {
-    closeEditModal({ fromPopstate: true });
-    return;
+const BACK_GUARD_MODAL_IDS = [
+  "image-lightbox-modal",
+  "avatar-crop-modal",
+  "profile-avatar-sheet",
+  "delete-drive-file-modal",
+  "edit-reminder-modal",
+  "edit-labels-modal",
+  "drawing-modal",
+  "recording-modal",
+  "help-feedback-modal",
+  "install-modal",
+  "empty-bin-modal",
+  "delete-note-modal",
+  "share-modal",
+  "note-selection-color-sheet",
+  "note-selection-menu",
+  "mob-create-menu-modal",
+  "edit-modal"
+];
+
+function isAppOverlayVisible(id) {
+  const el = document.getElementById(id);
+  return Boolean(el && !el.classList.contains("hidden"));
+}
+
+function getActiveSearchQueryValue() {
+  const desk = document.getElementById("search-input");
+  const mob = document.getElementById("mobile-search-input");
+  return String((desk && desk.value) || (mob && mob.value) || "").trim();
+}
+
+function hasRemainingAppBackLayers() {
+  if (typeof deleteAccountInFlight !== "undefined" && deleteAccountInFlight) return true;
+  if (BACK_GUARD_MODAL_IDS.some(isAppOverlayVisible)) return true;
+  if (typeof editActiveSheet !== "undefined" && editActiveSheet) return true;
+  if (typeof selectedNoteIds !== "undefined" && selectedNoteIds.size > 0) return true;
+  if (typeof isComposerExpanded !== "undefined" && isComposerExpanded) return true;
+  if (session) {
+    if (activeProfileSubpage) return true;
+    if (activeTab && activeTab !== "notes") return true;
+    if (getActiveSearchQueryValue()) return true;
+  } else if (activeAuthTab && activeAuthTab !== "login") {
+    return true;
   }
+  return false;
+}
+
+function syncAppBackHistoryGuard() {
+  if (typeof window === "undefined" || !window.history || typeof window.history.pushState !== "function") return;
+  if (publicShareToken) return;
+  if (!hasRemainingAppBackLayers()) return;
+  try {
+    const st = window.history.state;
+    if (st && st.noteVaultNavGuard) return;
+    window.history.pushState({ noteVaultNavGuard: true }, "");
+  } catch (_) {}
+}
+
+function handleAppBackStep() {
+  if (typeof deleteAccountInFlight !== "undefined" && deleteAccountInFlight) {
+    return true;
+  }
+  if (isAppOverlayVisible("image-lightbox-modal")) {
+    closeImageLightbox();
+    return true;
+  }
+  if (isAppOverlayVisible("avatar-crop-modal")) {
+    closeAvatarCropModal(false);
+    return true;
+  }
+  if (isAppOverlayVisible("profile-avatar-sheet")) {
+    closeProfileAvatarSheet();
+    return true;
+  }
+  if (isAppOverlayVisible("delete-drive-file-modal")) {
+    document.getElementById("delete-drive-file-modal").classList.add("hidden");
+    return true;
+  }
+  if (isAppOverlayVisible("edit-reminder-modal")) {
+    if (editReminderOpenMenu) {
+      closeReminderDropdownMenus();
+    } else if (editReminderView === "delete-confirm") {
+      setReminderModalView("dialog");
+    } else {
+      closeReminderModal();
+    }
+    return true;
+  }
+  if (isAppOverlayVisible("edit-labels-modal")) {
+    document.getElementById("edit-labels-modal").classList.add("hidden");
+    return true;
+  }
+  if (isAppOverlayVisible("drawing-modal")) {
+    document.getElementById("drawing-modal").classList.add("hidden");
+    return true;
+  }
+  if (isAppOverlayVisible("recording-modal")) {
+    stopRecordingCleanup();
+    document.getElementById("recording-modal").classList.add("hidden");
+    return true;
+  }
+  if (isAppOverlayVisible("help-feedback-modal")) {
+    document.getElementById("help-feedback-modal").classList.add("hidden");
+    return true;
+  }
+  if (isAppOverlayVisible("install-modal")) {
+    document.getElementById("install-modal").classList.add("hidden");
+    return true;
+  }
+  if (isAppOverlayVisible("empty-bin-modal")) {
+    closeEmptyBinModal();
+    return true;
+  }
+  if (isAppOverlayVisible("delete-note-modal")) {
+    closeDeleteNoteModal();
+    return true;
+  }
+  if (isAppOverlayVisible("share-modal")) {
+    closeShareModal();
+    return true;
+  }
+  if (isAppOverlayVisible("note-selection-color-sheet")) {
+    closeSelectionColorSheet();
+    return true;
+  }
+  if (isAppOverlayVisible("note-selection-menu")) {
+    closeSelectionMenu();
+    return true;
+  }
+  if (isAppOverlayVisible("mob-create-menu-modal")) {
+    closeMobCreateMenu();
+    return true;
+  }
+  if (editActiveSheet) {
+    closeAllEditSheets();
+    return true;
+  }
+  if (isAppOverlayVisible("edit-modal")) {
+    closeEditModal({ fromPopstate: true });
+    return true;
+  }
+  if (typeof selectedNoteIds !== "undefined" && selectedNoteIds.size > 0) {
+    clearNoteSelection();
+    return true;
+  }
+  if (isComposerExpanded) {
+    setComposerExpanded(false);
+    return true;
+  }
+  if (session && activeProfileSubpage) {
+    closeAllProfileSubpages();
+    return true;
+  }
+  if (session && activeTab && activeTab !== "notes") {
+    let prevTab = workspaceTabHistory.length > 0 ? workspaceTabHistory.pop() : "notes";
+    while (prevTab === activeTab && workspaceTabHistory.length > 0) {
+      prevTab = workspaceTabHistory.pop();
+    }
+    if (!prevTab || prevTab === activeTab) prevTab = "notes";
+    setWorkspaceTab(prevTab, { fromBack: true });
+    return true;
+  }
+  if (session && getActiveSearchQueryValue()) {
+    syncSearchInputs("");
+    renderWorkspace();
+    return true;
+  }
+  if (!session && activeAuthTab && activeAuthTab !== "login") {
+    switchAuthTab("login", { fromBack: true });
+    return true;
+  }
+  return false;
+}
+
+(function wireAppBackHistoryGuard() {
+  if (typeof window !== "undefined" && window.history && typeof window.history.replaceState === "function") {
+    try {
+      if (!window.history.state) {
+        window.history.replaceState({ noteVaultNavRoot: true }, "");
+      }
+    } catch (_) {}
+  }
+  if (typeof MutationObserver !== "undefined") {
+    const observer = new MutationObserver(() => {
+      syncAppBackHistoryGuard();
+    });
+    BACK_GUARD_MODAL_IDS.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) observer.observe(el, { attributes: true, attributeFilter: ["class"] });
+    });
+  }
+})();
+
+window.addEventListener("popstate", () => {
   const token = getPublicShareTokenFromLocation();
   if (token) {
     openPublicShareScreen(token);
-  } else if (publicShareToken) {
+    return;
+  }
+  if (publicShareToken) {
     publicShareToken = "";
     publicShareData = null;
     const sharedScreen = document.getElementById("shared-note-screen");
     if (sharedScreen) sharedScreen.classList.add("hidden");
-    if (session) enterWorkspace(session, 0, { skipPersist: true, initialTab: activeTab || "notes" });
+    if (session) enterWorkspace(session, 0, { skipPersist: true, initialTab: "notes" });
     else restoreSessionOnLoad();
+    return;
+  }
+  const handled = handleAppBackStep();
+  if (handled && hasRemainingAppBackLayers()) {
+    syncAppBackHistoryGuard();
   }
 });
 
