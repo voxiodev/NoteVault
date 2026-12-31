@@ -624,6 +624,12 @@ function sanitizeAvatarFieldValue(input) {
   return sanitizeSafeHttpsUrl(input) || sanitizeSafeAvatarDataUrl(input);
 }
 
+function normalizeThemePreference(raw, fallback = "system") {
+  const v = String(raw || "").trim().toLowerCase();
+  if (v === "light" || v === "dark" || v === "system") return v;
+  return fallback;
+}
+
 export function normalizeUserData(docId, data) {
   const u = data && typeof data === "object" ? data : {};
   const userId = cleanLegacyString(u.userId || u.userID || docId);
@@ -641,7 +647,7 @@ export function normalizeUserData(docId, data) {
     ? ""
     : cleanLegacyString(u.avatarDriveFileId || u.avatarFileId || extractAvatarDriveFileId(safeHttpsAvatar));
   const lastDeviceId = cleanLegacyString(u.lastDeviceId || u.latestDeviceId || u.latestDeviceID);
-  const theme = String(u.theme || "").trim().toLowerCase() === "light" ? "light" : "dark";
+  const theme = normalizeThemePreference(u.theme, "system");
   return {
     ...u,
     userId,
@@ -1016,7 +1022,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
       const fullName = rawName.length >= 2 ? rawName : fallbackName;
       const firebaseUid = clampString(String(params.firebaseUid || params.uid || "").trim(), 128);
       const emailVerified = parseBool(params.emailVerified);
-      const theme = String(params.theme || "").trim().toLowerCase() === "light" ? "light" : "dark";
+      const theme = normalizeThemePreference(params.theme, "system");
       const subId = getSubscriptionIdFromPayload(params);
       const now = nowFn();
       const istNow = formatIST(new Date(now));
@@ -1147,7 +1153,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
         .slice(0, 120) || "User";
       const firebaseUid = clampString(String(params.firebaseUid || params.uid || "").trim(), 128);
       const emailVerified = parseBool(params.emailVerified);
-      const incomingTheme = String(params.theme || "").trim().toLowerCase() === "light" ? "light" : "dark";
+      const incomingTheme = normalizeThemePreference(params.theme, "system");
       const subId = getSubscriptionIdFromPayload(params);
       const now = nowFn();
       const istNow = formatIST(new Date(now));
@@ -1400,7 +1406,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
       const googleDisplayName = rawDisplayName || fallbackName;
       const googleAvatarUrl = sanitizeSafeHttpsUrl(params.avatarUrl || params.photoURL || "");
       const googleUid = clampString(String(params.googleUid || params.uid || "").trim(), 128);
-      const incomingTheme = String(params.theme || "").trim().toLowerCase() === "light" ? "light" : "dark";
+      const incomingTheme = normalizeThemePreference(params.theme, "system");
       const subId = getSubscriptionIdFromPayload(params);
       const now = nowFn();
       const istNow = formatIST(new Date(now));
@@ -1545,7 +1551,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
           avatarUrl: sanitizeAvatarFieldValue(u.avatarUrl),
           avatarRemoved: Boolean(u.avatarRemoved),
           avatarDriveFileId: u.avatarDriveFileId || "",
-          theme: u.theme === "light" ? "light" : "dark",
+          theme: normalizeThemePreference(u.theme, "system"),
           lastDeviceId: resolvedDeviceId,
           latestDeviceId: resolvedDeviceId
         }
@@ -1625,7 +1631,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
           avatarUrl: sanitizeAvatarFieldValue(u.avatarUrl),
           avatarRemoved: Boolean(u.avatarRemoved),
           avatarDriveFileId: u.avatarDriveFileId || "",
-          theme: u.theme === "light" ? "light" : "dark"
+          theme: normalizeThemePreference(u.theme, "system")
         }
       };
     }
@@ -1670,7 +1676,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
           avatarUrl: sanitizeAvatarFieldValue(userDoc.data.avatarUrl),
           avatarRemoved: Boolean(userDoc.data.avatarRemoved),
           avatarDriveFileId: userDoc.data.avatarDriveFileId || "",
-          theme: userDoc.data.theme === "light" ? "light" : "dark",
+          theme: normalizeThemePreference(userDoc.data.theme, "system"),
           emailVerified
         }
       };
@@ -1679,7 +1685,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
     if (action === "set_theme") {
       const check = await requireValidSession(params.userId, params.sessionToken);
       if (!check.ok) return check.response;
-      const theme = String(params.theme || "").trim().toLowerCase() === "light" ? "light" : "dark";
+      const theme = normalizeThemePreference(params.theme, "system");
       await firestoreOps.updateDocById("users", check.userDoc.id, {
         theme,
         updatedAt: formatIST(new Date(nowFn()))

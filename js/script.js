@@ -460,7 +460,8 @@ let notesMasonryListenersBound = false;
 let reorderTimer = null;
 let isEditingProfile = false;
 let isComposerExpanded = false;
-let currentTheme = "dark";
+let currentTheme = "system";
+let systemThemeMediaQuery = null;
 let shareModalNote = null;
 let shareModalData = null;
 let shareCopyResetTimer = null;
@@ -911,8 +912,41 @@ function getCategoryDotColor(catName, index) {
   return CATEGORY_DOT_PALETTE[index % CATEGORY_DOT_PALETTE.length];
 }
 
+function normalizeThemeMode(mode) {
+  const v = String(mode || "").trim().toLowerCase();
+  if (v === "light" || v === "dark" || v === "system") return v;
+  return "system";
+}
+
+function getSystemResolvedTheme() {
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+  return "dark";
+}
+
+function resolveEffectiveTheme(mode) {
+  const normalized = normalizeThemeMode(mode);
+  return normalized === "system" ? getSystemResolvedTheme() : normalized;
+}
+
+function ensureSystemThemeListener() {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function" || systemThemeMediaQuery) return;
+  systemThemeMediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
+  const onChange = () => {
+    if (currentTheme === "system" && (session || getPublicShareTokenFromLocation())) {
+      applyTheme("system");
+    }
+  };
+  if (typeof systemThemeMediaQuery.addEventListener === "function") {
+    systemThemeMediaQuery.addEventListener("change", onChange);
+  } else if (typeof systemThemeMediaQuery.addListener === "function") {
+    systemThemeMediaQuery.addListener(onChange);
+  }
+}
+
 function isLightMode() {
-  return currentTheme === "light";
+  return resolveEffectiveTheme(currentTheme) === "light";
 }
 
 function getColorTheme(col) {
@@ -2903,10 +2937,12 @@ function enterWorkspace(authData, purgedCount, options) {
   tagMatchMode = "any";
   syncSearchInputs("");
 
+  const storedTheme = safeStorage.get("sheetkeep_theme");
+  const isValidThemePref = (v) => v === "light" || v === "dark" || v === "system";
   const targetTheme =
-    authData && (authData.theme === "light" || authData.theme === "dark")
+    authData && isValidThemePref(authData.theme)
       ? authData.theme
-      : (safeStorage.get("sheetkeep_theme") === "light" ? "light" : "dark");
+      : (isValidThemePref(storedTheme) ? storedTheme : "system");
   applyTheme(targetTheme);
   const sessionToPersist = Object.assign({}, session, { theme: currentTheme });
   persistLocalSession(sessionToPersist);
@@ -2943,7 +2979,7 @@ function enterWorkspace(authData, purgedCount, options) {
   setWorkspaceTab(startTab, { skipHistory: true });
 
   if (purgedCount && purgedCount > 0) {
-    notify("info", "Recycle Bin Cleaned", "Removed " + purgedCount + " expired note(s) from Recycle Bin.");
+    notify("info", "Trash Cleaned", "Removed " + purgedCount + " expired note(s) from Trash.");
   }
   isHandlingRemoteLogout = false;
   startSessionWatcher();
@@ -3442,7 +3478,7 @@ async function syncFromSheets(silent, notifyOnSuccess) {
       let themeChanged = false;
       notes = nextNotes;
       saveCache();
-      if (res.theme === "light" || res.theme === "dark") {
+      if (res.theme === "light" || res.theme === "dark" || res.theme === "system") {
         if (res.theme !== currentTheme) {
           themeChanged = true;
           applyTheme(res.theme);
@@ -3512,7 +3548,7 @@ async function syncFromSheets(silent, notifyOnSuccess) {
         }
       }
       if (res.purgedCount && res.purgedCount > 0) {
-        notify("info", "Recycle Bin Cleaned", "Removed " + res.purgedCount + " expired note(s).");
+        notify("info", "Trash Cleaned", "Removed " + res.purgedCount + " expired note(s).");
       } else if (notifyOnSuccess) {
         notify("success", "Notes Updated", "Your workspace is up to date.");
       }
@@ -3906,7 +3942,7 @@ function renderWorkspace() {
   const bannerEmptyBtn = document.getElementById("banner-empty-bin-btn");
   if (binCountEl) binCountEl.textContent = "(" + trashCount + ")";
   if (bannerEmptyLabel) {
-    bannerEmptyLabel.textContent = "Empty Bin (" + trashCount + (trashCount === 1 ? " item)" : " items)");
+    bannerEmptyLabel.textContent = "Empty Trash (" + trashCount + (trashCount === 1 ? " item)" : " items)");
   }
   if (bannerEmptyBtn) bannerEmptyBtn.disabled = trashCount === 0;
 
@@ -4391,7 +4427,7 @@ function renderWorkspace() {
             trashBtn.innerHTML = '<svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg><span>Delete</span>';
             trashBtn.addEventListener("click", (e) => {
               e.stopPropagation();
-              trashNote(note.Note_ID);
+              openDeleteNoteModal(note);
             });
 
             actionsRow.appendChild(unarchiveBtn);
@@ -4417,7 +4453,7 @@ function renderWorkspace() {
       ? 'No notes match "' + query + '"'
       : (!isTrash && hasTagFilter)
         ? "No notes match selected tags"
-        : isTrash ? "Recycle Bin is empty" : "No notes yet";
+        : isTrash ? "Trash is empty" : "No notes yet";
     document.getElementById("empty-state-desc").textContent = query
       ? "Try another keyword or clear your search filter."
       : (!isTrash && hasTagFilter)
@@ -4819,7 +4855,20 @@ function renderWorkspace() {
         delBtn.setAttribute("aria-label", "Delete forever " + (note.Title || "note"));
         delBtn.className = "inline-flex items-center justify-center gap-1.5 rounded-xl border border-red-400/25 bg-red-500/15 px-2.5 py-2 text-[11px] font-semibold text-red-300 hover:bg-red-500/25 transition-colors whitespace-nowrap min-h-[34px]";
         delBtn.innerHTML = '<svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg><span>Delete Forever</span>';
-        delBtn.addEventListener("click", () => deleteForever(note.Note_ID));
+        delBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const cleanT = String(note.Title || "").trim();
+          openConfirmDeleteDialog({
+            title: "Delete Forever?",
+            badgeText: "Permanent Action",
+            permanent: true,
+            message: cleanT
+              ? 'Are you sure you want to permanently delete "' + cleanT + '"? This cannot be undone.'
+              : "Are you sure you want to permanently delete this note? This cannot be undone.",
+            confirmLabel: "Yes, Delete",
+            onConfirm: () => deleteForever(note.Note_ID)
+          });
+        });
 
         btnRow.appendChild(restoreBtn);
         btnRow.appendChild(delBtn);
@@ -5980,14 +6029,14 @@ async function trashNote(noteId) {
   clearReminderOverride(noteId);
   notes = notes.map((n) => n.Note_ID === noteId ? Object.assign({}, n, { Status: "Trashed", Pinned: false, Reminder_At: "", Trashed_At: istNow, Updated_At: istNow }) : n);
   saveCache(); renderWorkspace();
-  notify("info", "Moved to Recycle Bin", "Moved to Recycle Bin (auto-deletes in 7 days).");
+  notify("info", "Moved to Trash", "Moved to Trash (auto-deletes in 7 days).");
 
   if (navigator.onLine === false) return;
   const targetId = await resolveServerNoteId(noteId);
   if (!targetId || targetId.startsWith("TEMP_")) return;
   try {
     const res = await apiPost({ action: "trash", userId: session.userId, sessionToken: session.sessionToken, noteId: targetId });
-    if (!res.success) { notify("error", "Trash Failed", res.message || "Failed to move note to Recycle Bin."); syncFromSheets(true, false); }
+    if (!res.success) { notify("error", "Trash Failed", res.message || "Failed to move note to Trash."); syncFromSheets(true, false); }
   } catch (e) {
     notify("error", "Trash Failed", "Network error."); syncFromSheets(true, false);
   }
@@ -6051,7 +6100,7 @@ async function emptyRecycleBin() {
   saveCache();
   closeEmptyBinModal();
   renderWorkspace();
-  notify("info", "Recycle Bin Emptied", "Permanently removed " + ids.length + (ids.length === 1 ? " note." : " notes."));
+  notify("info", "Trash Emptied", "Permanently removed " + ids.length + (ids.length === 1 ? " note." : " notes."));
 
   if (navigator.onLine === false) return;
   const activeUserId = session.userId;
@@ -6077,7 +6126,7 @@ async function emptyRecycleBin() {
     notify(
       "error",
       "Delete Incomplete",
-      "Could not permanently delete " + failedCount + (failedCount === 1 ? " note." : " notes.") + " Syncing your bin."
+      "Could not permanently delete " + failedCount + (failedCount === 1 ? " note." : " notes.") + " Syncing your Trash."
     );
     syncFromSheets(true, false);
   }
@@ -6155,9 +6204,8 @@ async function handleGoogleAuthClick(activeBtnId) {
       return;
     }
 
-    const themePref = document.documentElement.classList.contains("dark") ? "dark" : "light";
     const res = await backend.signInWithGooglePopup({
-      theme: themePref,
+      theme: "system",
       getSubscriptionId: () => waitForOneSignalSubscriptionId(1800)
     });
 
@@ -6280,7 +6328,7 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
         ? await backend.signInWithEmail({
             email,
             password,
-            theme: currentTheme,
+            theme: "system",
             lastDeviceId,
             latestDeviceId: lastDeviceId,
             subscriptionId: lastDeviceId
@@ -6378,7 +6426,7 @@ document.getElementById("signup-form").addEventListener("submit", async (e) => {
       fullName,
       email,
       password,
-      theme: currentTheme,
+      theme: "system",
       getSubscriptionId: () => waitForOneSignalSubscriptionId(1800)
     });
 
@@ -8912,8 +8960,7 @@ function duplicateCurrentEditNote() {
     const noteId = document.getElementById("edit-id").value;
     const found = notes.find((n) => n.Note_ID === noteId);
     if (found) {
-      closeEditModal({ skipAutoSave: true });
-      openDeleteNoteModal(found);
+      openDeleteNoteModal(found, { closeEditOnConfirm: true });
     }
   });
   if (actHelp) actHelp.addEventListener("click", () => {
@@ -9428,32 +9475,55 @@ document.getElementById("empty-bin-modal").addEventListener("click", (e) => {
   if (e.target === document.getElementById("empty-bin-modal")) closeEmptyBinModal();
 });
 
-// Delete Single Note Confirmation Modal
-let pendingDeleteNoteId = null;
-function openDeleteNoteModal(note) {
-  if (!note || !note.Note_ID) return;
-  pendingDeleteNoteId = note.Note_ID;
-  const desc = document.getElementById("delete-note-modal-desc");
-  if (desc) {
-    const title = String(note.Title || "").trim();
-    desc.textContent = title
-      ? 'Did you want to delete "' + title + '"? It will be moved to the Recycle Bin.'
-      : "Did you want to delete this note? It will be moved to the Recycle Bin.";
-  }
+// Unified Stylish Delete Confirmation Modal
+let pendingDeleteConfirmAction = null;
+function openConfirmDeleteDialog(opts) {
+  const cfg = opts && typeof opts === "object" ? opts : {};
+  pendingDeleteConfirmAction = typeof cfg.onConfirm === "function" ? cfg.onConfirm : null;
+  const titleEl = document.getElementById("delete-note-modal-title");
+  const descEl = document.getElementById("delete-note-modal-desc");
+  const badgeEl = document.getElementById("delete-note-modal-badge");
+  const badgeTextEl = document.getElementById("delete-note-modal-badge-text");
+  const confirmBtn = document.getElementById("delete-note-confirm-btn");
+
+  if (titleEl) titleEl.textContent = cfg.title || "Delete Note?";
+  if (descEl) descEl.textContent = cfg.message || "Are you sure you want to delete this note? It will be moved to Trash.";
+  if (badgeTextEl) badgeTextEl.textContent = cfg.badgeText || (cfg.permanent ? "Permanent Action" : "Move to Trash");
+  if (badgeEl) badgeEl.classList.toggle("is-permanent", Boolean(cfg.permanent));
+  if (confirmBtn) confirmBtn.textContent = cfg.confirmLabel || "Yes, Delete";
+
   const modal = document.getElementById("delete-note-modal");
   if (modal) modal.classList.remove("hidden");
 }
+function openDeleteNoteModal(note, options) {
+  if (!note || !note.Note_ID) return;
+  const opts = options && typeof options === "object" ? options : {};
+  const title = String(note.Title || "").trim();
+  openConfirmDeleteDialog({
+    title: "Delete Note?",
+    badgeText: "Move to Trash",
+    permanent: false,
+    message: title
+      ? 'Are you sure you want to delete "' + title + '"? It will be moved to Trash.'
+      : "Are you sure you want to delete this note? It will be moved to Trash.",
+    confirmLabel: "Yes, Delete",
+    onConfirm: () => {
+      if (opts.closeEditOnConfirm) closeEditModal({ skipAutoSave: true });
+      trashNote(note.Note_ID);
+    }
+  });
+}
 function closeDeleteNoteModal() {
-  pendingDeleteNoteId = null;
+  pendingDeleteConfirmAction = null;
   const modal = document.getElementById("delete-note-modal");
   if (modal) modal.classList.add("hidden");
 }
 document.getElementById("delete-note-cancel-btn").addEventListener("click", closeDeleteNoteModal);
 document.getElementById("delete-note-close-x").addEventListener("click", closeDeleteNoteModal);
 document.getElementById("delete-note-confirm-btn").addEventListener("click", () => {
-  const id = pendingDeleteNoteId;
+  const action = pendingDeleteConfirmAction;
   closeDeleteNoteModal();
-  if (id) trashNote(id);
+  if (typeof action === "function") action();
 });
 document.getElementById("delete-note-modal").addEventListener("click", (e) => {
   if (e.target === document.getElementById("delete-note-modal")) closeDeleteNoteModal();
@@ -10796,7 +10866,7 @@ function renderProfileArchive() {
     trashBtn.innerHTML = '<svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg><span>Delete</span>';
     trashBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      trashNote(note.Note_ID);
+      openDeleteNoteModal(note);
     });
 
     actionsRow.appendChild(unarchiveBtn);
@@ -11231,17 +11301,20 @@ function applyLoggedOutWhiteTheme() {
   if (themeMeta) themeMeta.setAttribute("content", "#FFFFFF");
 }
 
-// Dark Mode ON (Dark Obsidian) vs Dark Mode OFF (Full White Light Mode)
+// Theme Mode: "system" (follows device), "light", or "dark"
 function applyTheme(mode) {
-  const normalized = mode === "light" ? "light" : "dark";
+  const normalized = normalizeThemeMode(mode);
   currentTheme = normalized;
-  const isDark = currentTheme === "dark";
+  const effective = resolveEffectiveTheme(currentTheme);
+  const isDark = effective === "dark";
+  ensureSystemThemeListener();
 
   const root = document.documentElement;
   root.classList.remove("auth-white");
   root.classList.toggle("dark", isDark);
   root.classList.toggle("light-mode", !isDark);
-  root.dataset.theme = currentTheme;
+  root.dataset.theme = effective;
+  root.dataset.themeMode = currentTheme;
 
   const bg = isDark ? "#0B0F17" : "#F8FAFC";
   root.style.setProperty("--bg-canvas", bg);
@@ -11251,24 +11324,22 @@ function applyTheme(mode) {
   const themeMeta = document.querySelector('meta[name="theme-color"]');
   if (themeMeta) themeMeta.setAttribute("content", isDark ? "#0B0F17" : "#FFFFFF");
 
-  const btn = document.getElementById("theme-toggle-btn");
-  const knob = document.getElementById("theme-toggle-knob");
   const stateLabel = document.getElementById("theme-toggle-state");
-  if (btn) {
-    btn.setAttribute("aria-checked", String(isDark));
-    if (knob) {
-      btn.classList.toggle("bg-indigo-600", isDark);
-      btn.classList.toggle("bg-slate-300", !isDark);
-      btn.classList.remove("bg-slate-600");
-    }
-  }
-  if (knob) {
-    knob.classList.toggle("translate-x-6", isDark);
-    knob.classList.toggle("translate-x-1", !isDark);
-  }
   if (stateLabel) {
-    stateLabel.textContent = isDark ? "Dark" : "Light";
+    stateLabel.textContent =
+      currentTheme === "system"
+        ? "System (" + (isDark ? "Dark" : "Light") + ")"
+        : isDark
+          ? "Dark"
+          : "Light";
   }
+
+  document.querySelectorAll("[data-theme-option]").forEach((optBtn) => {
+    const optMode = optBtn.getAttribute("data-theme-option");
+    const isActive = optMode === currentTheme;
+    optBtn.classList.toggle("is-active", isActive);
+    optBtn.setAttribute("aria-pressed", String(isActive));
+  });
 
   safeStorage.set("sheetkeep_theme", currentTheme);
 
@@ -11295,21 +11366,25 @@ async function syncThemeToSheets(themeMode) {
   }
 }
 
-document.getElementById("theme-toggle-btn").addEventListener("click", () => {
-  const next = currentTheme === "dark" ? "light" : "dark";
-  applyTheme(next);
-  if (session) {
-    session.theme = next;
-    const updatedSession = Object.assign({}, session, { theme: next });
-    persistLocalSession(updatedSession);
-    persistSessionCookie(updatedSession);
-    syncThemeToSheets(next);
-  }
-  notify(
-    "success",
-    next === "dark" ? "Dark Mode On" : "Light Mode On",
-    "Theme preference saved."
-  );
+document.querySelectorAll("[data-theme-option]").forEach((optBtn) => {
+  optBtn.addEventListener("click", () => {
+    const next = normalizeThemeMode(optBtn.getAttribute("data-theme-option"));
+    applyTheme(next);
+    if (session) {
+      session.theme = next;
+      const updatedSession = Object.assign({}, session, { theme: next });
+      persistLocalSession(updatedSession);
+      persistSessionCookie(updatedSession);
+      syncThemeToSheets(next);
+    }
+    const toastTitle =
+      next === "system"
+        ? "System Theme On"
+        : next === "dark"
+          ? "Dark Mode On"
+          : "Light Mode On";
+    notify("success", toastTitle, "Theme preference saved.");
+  });
 });
 
 // Export Notes (CSV & JSON)
@@ -12784,9 +12859,10 @@ const initialLocalSession =
     ? window.SheetKeepAuth.loadPersistedSession(safeStorage)
     : null;
 if (initialLocalSession) {
-  applyTheme(initialLocalSession.theme || safeStorage.get("sheetkeep_theme") || "dark");
+  applyTheme(initialLocalSession.theme || safeStorage.get("sheetkeep_theme") || "system");
 } else {
-  currentTheme = safeStorage.get("sheetkeep_theme") === "light" ? "light" : "dark";
+  currentTheme = normalizeThemeMode(safeStorage.get("sheetkeep_theme"));
+  ensureSystemThemeListener();
   if (getPublicShareTokenFromLocation()) {
     applyTheme(currentTheme);
   } else {
@@ -13446,7 +13522,7 @@ async function deleteSelectedNotes() {
   clearNoteSelection({ skipRender: true });
   saveCache();
   renderWorkspace();
-  notify("info", "Moved to Recycle Bin", selected.length > 1 ? selected.length + " notes moved to Recycle Bin (auto-deletes in 7 days)." : "Moved to Recycle Bin (auto-deletes in 7 days).");
+  notify("info", "Moved to Trash", selected.length > 1 ? selected.length + " notes moved to Trash (auto-deletes in 7 days)." : "Moved to Trash (auto-deletes in 7 days).");
 
   if (navigator.onLine === false) return;
   for (const item of selected) {
@@ -13574,7 +13650,22 @@ async function sendSelectedNotes() {
   if (moreBtn) moreBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleSelectionMenu(); });
 
   if (menuArchive) menuArchive.addEventListener("click", () => { closeSelectionMenu(); archiveSelectedNotes(); });
-  if (menuDelete) menuDelete.addEventListener("click", () => { closeSelectionMenu(); deleteSelectedNotes(); });
+  if (menuDelete) menuDelete.addEventListener("click", () => {
+    closeSelectionMenu();
+    const selected = getSelectedActiveNotes();
+    if (selected.length === 0) return;
+    const count = selected.length;
+    openConfirmDeleteDialog({
+      title: count === 1 ? "Delete Note?" : "Delete " + count + " Notes?",
+      badgeText: "Move to Trash",
+      permanent: false,
+      message: count === 1
+        ? "Are you sure you want to delete this note? It will be moved to Trash."
+        : "Are you sure you want to delete these " + count + " selected notes? They will be moved to Trash.",
+      confirmLabel: "Yes, Delete",
+      onConfirm: () => deleteSelectedNotes()
+    });
+  });
   if (menuCopy) menuCopy.addEventListener("click", () => { closeSelectionMenu(); copySelectedNotes(); });
   if (menuSend) menuSend.addEventListener("click", () => { sendSelectedNotes(); });
 

@@ -812,7 +812,7 @@ const DEFAULT_STORAGE_QUOTA_BYTES = 5 * 1024 * 1024; // 5 MB local workspace bud
       daysLeft: daysLeft,
       label: daysLeft + " " + dayWord + " left",
       urgency: daysLeft <= urgentThreshold ? "urgent" : "normal",
-      title: "Auto-deletes in " + daysLeft + " " + dayWord + " (" + totalDays + "-day Recycle Bin retention)"
+      title: "Auto-deletes in " + daysLeft + " " + dayWord + " (" + totalDays + "-day Trash retention)"
     };
   }
 

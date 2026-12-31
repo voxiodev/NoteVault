@@ -49,7 +49,7 @@ import {
   createFirestoreBackend,
   mapFirebaseAuthErrorMessage,
   mapGoogleAuthErrorMessage
-} from "./firebase-backend-core.js?v=177";
+} from "./firebase-backend-core.js?v=178";
 
 const OperationType = {
   CREATE: "create",
