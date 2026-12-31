@@ -4080,7 +4080,7 @@ function renderWorkspace() {
             );
       const catSig = JSON.stringify({
         selected: selectedTags.slice().sort(),
-        entries: sortedCatEntries.map((e) => [e.tag, e.count || 0])
+        entries: sortedCatEntries.map((e) => e.tag)
       });
       if (catWrap.dataset.renderSig !== catSig) {
         catWrap.dataset.renderSig = catSig;
@@ -4101,7 +4101,7 @@ function renderWorkspace() {
           btn.type = "button";
           btn.dataset.tag = entry.tag;
           btn.setAttribute("aria-pressed", String(active));
-          btn.className = "inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[34px] " +
+          btn.className = "inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 min-h-[34px] " +
             (active ? "bg-gradient-to-r from-[#5E5CE6] to-[#7C5CFF] text-white" : "bg-[#151B2B] border border-white/[0.08] text-slate-300 hover:text-white");
           if (active) {
             const check = document.createElement("span");
@@ -4111,11 +4111,7 @@ function renderWorkspace() {
           }
           const txt = document.createElement("span");
           txt.textContent = entry.tag;
-          const cnt = document.createElement("span");
-          cnt.className = "font-mono tabular-nums text-[10px] " + (active ? "text-white/80" : "text-slate-500");
-          cnt.textContent = String(entry.count);
           btn.appendChild(txt);
-          btn.appendChild(cnt);
           btn.addEventListener("click", () => toggleTagFilter(entry.tag, false));
           catWrap.appendChild(btn);
         });

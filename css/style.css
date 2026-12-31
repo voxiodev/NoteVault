@@ -2779,6 +2779,13 @@ header {
   }
 }
 
+/* Keep labels strip tucked closely beneath the top header bar on mobile/tablet */
+@media (max-width: 1023px) {
+  #app-screen > main {
+    padding-top: 0;
+  }
+}
+
 #category-filters {
   scrollbar-width: none;
   -ms-overflow-style: none;
