@@ -2224,7 +2224,77 @@ function syncProfileIdentityUI(options) {
   session.fullName = displayName;
 
   const initials = getInitials(displayName);
-  const resolvedAvatar = getSafeImageSrc(resolved.avatarUrl || "");
+  const rawResolvedAvatar = getSafeImageSrc(resolved.avatarUrl || "");
+  const avatarDriveId = getAvatarDriveFileIdCandidate(
+    rawResolvedAvatar,
+    session.avatarDriveFileId || prefs.avatarDriveFileId || ""
+  );
+  const driveApi = typeof window !== "undefined" ? window.SheetKeepDrive : null;
+  const isAvatarDriveDeleted = Boolean(
+    avatarDriveId &&
+      driveApi &&
+      typeof driveApi.isFileDeleted === "function" &&
+      driveApi.isFileDeleted(avatarDriveId)
+  );
+  const cachedDriveBlobUrl =
+    avatarDriveId &&
+    !isAvatarDriveDeleted &&
+    driveApi &&
+    typeof driveApi.getCachedObjectUrl === "function"
+      ? driveApi.getCachedObjectUrl(avatarDriveId) || ""
+      : "";
+  const resolvedAvatar = isAvatarDriveDeleted ? "" : (cachedDriveBlobUrl || rawResolvedAvatar);
+  const renderEpoch = String(avatarMutationEpoch);
+  const renderAvatarKey = avatarDriveId || rawResolvedAvatar || "";
+
+  const applyAvatarImgWithFallback = (imgEl, onFallback) => {
+    if (!imgEl) return;
+    imgEl.dataset.avatarEpoch = renderEpoch;
+    imgEl.dataset.avatarKey = renderAvatarKey;
+    imgEl.dataset.driveBlobTried = cachedDriveBlobUrl ? "1" : "0";
+    imgEl.referrerPolicy = "no-referrer";
+    imgEl.onerror = () => {
+      if (imgEl.dataset.avatarEpoch !== String(avatarMutationEpoch)) return;
+      if (imgEl.dataset.avatarKey !== renderAvatarKey) return;
+      const canFetchBlob =
+        imgEl.dataset.driveBlobTried !== "1" &&
+        Boolean(avatarDriveId) &&
+        Boolean(driveApi && typeof driveApi.fetchDriveFileObjectUrl === "function") &&
+        !(typeof driveApi.isFileDeleted === "function" && driveApi.isFileDeleted(avatarDriveId));
+      if (canFetchBlob) {
+        imgEl.dataset.driveBlobTried = "1";
+        driveApi
+          .fetchDriveFileObjectUrl(avatarDriveId)
+          .then((blobUrl) => {
+            if (!blobUrl) {
+              if (imgEl.dataset.avatarEpoch === String(avatarMutationEpoch) && imgEl.dataset.avatarKey === renderAvatarKey) {
+                onFallback();
+              }
+              return;
+            }
+            if (imgEl.dataset.avatarEpoch !== String(avatarMutationEpoch) || imgEl.dataset.avatarKey !== renderAvatarKey) {
+              return;
+            }
+            if (typeof driveApi.isFileDeleted === "function" && driveApi.isFileDeleted(avatarDriveId)) {
+              onFallback();
+              return;
+            }
+            imgEl.src = blobUrl;
+          })
+          .catch(() => {
+            if (imgEl.dataset.avatarEpoch === String(avatarMutationEpoch) && imgEl.dataset.avatarKey === renderAvatarKey) {
+              onFallback();
+            }
+          });
+        return;
+      }
+      onFallback();
+    };
+    if (imgEl.getAttribute("src") !== resolvedAvatar) {
+      imgEl.src = resolvedAvatar;
+    }
+    imgEl.alt = (displayName || "User") + " profile photo";
+  };
 
   const sidebarAvatarBox = document.getElementById("sidebar-avatar");
   const sidebarAvatarInitialsEl = document.getElementById("sidebar-avatar-initials");
@@ -2236,6 +2306,8 @@ function syncProfileIdentityUI(options) {
   }
   const setSidebarAvatarFallback = () => {
     if (sidebarAvatarImgEl) {
+      sidebarAvatarImgEl.dataset.avatarEpoch = String(avatarMutationEpoch);
+      sidebarAvatarImgEl.dataset.avatarKey = "";
       sidebarAvatarImgEl.removeAttribute("src");
       sidebarAvatarImgEl.classList.add("hidden");
     }
@@ -2251,10 +2323,7 @@ function syncProfileIdentityUI(options) {
   };
   if (sidebarAvatarImgEl) {
     if (resolvedAvatar) {
-      sidebarAvatarImgEl.referrerPolicy = "no-referrer";
-      sidebarAvatarImgEl.onerror = setSidebarAvatarFallback;
-      sidebarAvatarImgEl.src = resolvedAvatar;
-      sidebarAvatarImgEl.alt = (displayName || "User") + " profile photo";
+      applyAvatarImgWithFallback(sidebarAvatarImgEl, setSidebarAvatarFallback);
       sidebarAvatarImgEl.classList.remove("hidden");
       if (sidebarAvatarInitialsEl) sidebarAvatarInitialsEl.classList.add("hidden");
       if (sidebarAvatarBox) {
@@ -2282,6 +2351,8 @@ function syncProfileIdentityUI(options) {
   }
   if (avatarImgEl) {
     const clearProfileImgAttrs = () => {
+      avatarImgEl.dataset.avatarEpoch = String(avatarMutationEpoch);
+      avatarImgEl.dataset.avatarKey = "";
       avatarImgEl.removeAttribute("src");
       avatarImgEl.classList.add("hidden");
       avatarImgEl.removeAttribute("role");
@@ -2291,10 +2362,7 @@ function syncProfileIdentityUI(options) {
       if (avatarInitialsEl) avatarInitialsEl.classList.remove("hidden");
     };
     if (resolvedAvatar) {
-      avatarImgEl.referrerPolicy = "no-referrer";
-      avatarImgEl.onerror = clearProfileImgAttrs;
-      avatarImgEl.src = resolvedAvatar;
-      avatarImgEl.alt = (displayName || "User") + " profile photo";
+      applyAvatarImgWithFallback(avatarImgEl, clearProfileImgAttrs);
       avatarImgEl.setAttribute("role", "button");
       avatarImgEl.setAttribute("tabindex", "0");
       avatarImgEl.setAttribute("aria-label", "Zoom profile photo");
@@ -9863,10 +9931,14 @@ async function saveCroppedAvatar() {
   if (profileAvatarBtn) profileAvatarBtn.disabled = true;
   notify("info", "Uploading...", "Uploading your profile photo.", 3000);
   try {
+    const startAvatarEpoch = avatarMutationEpoch;
+    const prevSessionAvatarUrl = session.avatarUrl || "";
+    const prevSessionDriveFileId = session.avatarDriveFileId || "";
+    const prevSessionAvatarRemoved = session.avatarRemoved === true;
     const prevPrefs = loadProfilePrefs(session.userId);
     const prevDriveFileId = getAvatarDriveFileIdCandidate(
-      session.avatarUrl || prevPrefs.avatarUrl || "",
-      session.avatarDriveFileId || prevPrefs.avatarDriveFileId || ""
+      prevSessionAvatarUrl || prevPrefs.avatarUrl || "",
+      prevSessionDriveFileId || prevPrefs.avatarDriveFileId || ""
     );
     const targetFolderId =
       typeof window.SheetKeepDrive.getTargetFolderId === "function"
@@ -9878,29 +9950,41 @@ async function saveCroppedAvatar() {
       folderId: targetFolderId,
       name: "profile-" + (session.userId || "user") + "-" + Date.now() + ".jpg",
       mimeType: "image/jpeg",
-      makePublic: true
+      makePublic: true,
+      awaitPublic: false
     });
     const nextDriveFileId = String((driveUploaded && driveUploaded.driveFileId) || "").trim();
     if (!nextDriveFileId) {
       throw new Error("Could not save profile photo to cloud storage.");
     }
+
+    // Abort commit if user deleted or replaced avatar while this upload was in flight
+    if (avatarMutationEpoch !== startAvatarEpoch) {
+      if (typeof window.SheetKeepDrive.deleteDriveFile === "function") {
+        window.SheetKeepDrive.deleteDriveFile(nextDriveFileId, {
+          folderId: targetFolderId,
+          keepTombstoneOnError: true
+        }).catch(() => {});
+      }
+      setAvatarCropBusy(false);
+      return;
+    }
+
     const avatarUrl =
       window.SheetKeepUtils && typeof window.SheetKeepUtils.buildPermanentMediaUrl === "function"
         ? window.SheetKeepUtils.buildPermanentMediaUrl(nextDriveFileId, "image")
         : `https://lh3.googleusercontent.com/d/${encodeURIComponent(nextDriveFileId)}`;
 
-    const saveRes = await apiPost({
-      action: "set_avatar",
-      userId: session.userId,
-      sessionToken: session.sessionToken,
-      avatarUrl,
-      avatarDriveFileId: nextDriveFileId
-    });
-    if (!saveRes || !saveRes.success) {
-      throw new Error((saveRes && saveRes.message) || "Could not update profile photo.");
+    // Commit immediately to UI using cached blob object URL so there is zero loading delay or flicker
+    const commitEpoch = avatarMutationEpoch + 1;
+    avatarMutationEpoch = commitEpoch;
+    if (
+      prevDriveFileId &&
+      prevDriveFileId !== nextDriveFileId &&
+      typeof window.SheetKeepDrive.markFileDeleted === "function"
+    ) {
+      window.SheetKeepDrive.markFileDeleted(prevDriveFileId);
     }
-
-    avatarMutationEpoch += 1;
     session.avatarUrl = avatarUrl;
     session.avatarDriveFileId = nextDriveFileId;
     session.avatarRemoved = false;
@@ -9913,12 +9997,47 @@ async function saveCroppedAvatar() {
     syncProfileIdentityUI();
     closeAvatarCropModal(true);
 
+    const saveRes = await apiPost({
+      action: "set_avatar",
+      userId: session.userId,
+      sessionToken: session.sessionToken,
+      avatarUrl,
+      avatarDriveFileId: nextDriveFileId
+    });
+    if (!saveRes || !saveRes.success) {
+      if (avatarMutationEpoch === commitEpoch && session) {
+        session.avatarUrl = prevSessionAvatarUrl;
+        session.avatarDriveFileId = prevSessionDriveFileId;
+        session.avatarRemoved = prevSessionAvatarRemoved;
+        if (prevDriveFileId && typeof window.SheetKeepDrive.clearDeletedMarker === "function") {
+          window.SheetKeepDrive.clearDeletedMarker(prevDriveFileId);
+        }
+        if (typeof window.SheetKeepDrive.revokeCachedObjectUrl === "function") {
+          window.SheetKeepDrive.revokeCachedObjectUrl(nextDriveFileId);
+        }
+        saveProfilePrefs(session.userId, prevPrefs);
+        persistLocalSession(Object.assign({}, session, { theme: currentTheme }));
+        persistSessionCookie(Object.assign({}, session, { theme: currentTheme }));
+        syncProfileIdentityUI();
+      }
+      if (typeof window.SheetKeepDrive.deleteDriveFile === "function") {
+        window.SheetKeepDrive.deleteDriveFile(nextDriveFileId, {
+          folderId: targetFolderId,
+          keepTombstoneOnError: true
+        }).catch(() => {});
+      }
+      throw new Error((saveRes && saveRes.message) || "Could not update profile photo.");
+    }
+
     if (
       prevDriveFileId &&
       prevDriveFileId !== nextDriveFileId &&
       typeof window.SheetKeepDrive.deleteDriveFile === "function"
     ) {
-      window.SheetKeepDrive.deleteDriveFile(prevDriveFileId, { folderId: targetFolderId }).catch((driveErr) => {
+      window.SheetKeepDrive.deleteDriveFile(prevDriveFileId, {
+        folderId: targetFolderId,
+        keepTombstoneOnError: true
+      }).catch((driveErr) => {
         console.warn("[AvatarUpload] Old cloud avatar cleanup skipped:", driveErr);
       });
     }
@@ -10096,18 +10215,48 @@ async function handleRemoveProfileAvatar() {
   delete nextPrefs.avatarDriveFileId;
 
   const prevAvatarEpoch = avatarMutationEpoch;
-  avatarMutationEpoch += 1;
+  const myAvatarEpoch = prevAvatarEpoch + 1;
+  avatarMutationEpoch = myAvatarEpoch;
 
   if (avatarSheetDeleteBtn) avatarSheetDeleteBtn.disabled = true;
   closeProfileAvatarSheet();
 
-  // Optimistically clear immediately so UI and in-flight syncs stay cleared
+  // Immediately invalidate cached blob & block in-flight fetches for the removed photo
+  if (
+    localDriveFileId &&
+    window.SheetKeepDrive &&
+    typeof window.SheetKeepDrive.markFileDeleted === "function"
+  ) {
+    window.SheetKeepDrive.markFileDeleted(localDriveFileId);
+  }
+
+  // Optimistically clear immediately so UI, cookie, and in-flight syncs stay cleared
   session.avatarUrl = "";
   session.avatarDriveFileId = "";
   session.avatarRemoved = true;
   saveProfilePrefs(session.userId, nextPrefs);
   persistLocalSession(Object.assign({}, session, { theme: currentTheme }));
+  persistSessionCookie(Object.assign({}, session, { theme: currentTheme }));
   syncProfileIdentityUI();
+
+  const restorePreviousAvatarIfCurrent = () => {
+    if (avatarMutationEpoch !== myAvatarEpoch || !session) return;
+    avatarMutationEpoch = prevAvatarEpoch;
+    if (
+      localDriveFileId &&
+      window.SheetKeepDrive &&
+      typeof window.SheetKeepDrive.clearDeletedMarker === "function"
+    ) {
+      window.SheetKeepDrive.clearDeletedMarker(localDriveFileId);
+    }
+    session.avatarUrl = prevSessionAvatarUrl;
+    session.avatarDriveFileId = prevSessionDriveFileId;
+    session.avatarRemoved = prevSessionAvatarRemoved;
+    saveProfilePrefs(session.userId, prevPrefs);
+    persistLocalSession(Object.assign({}, session, { theme: currentTheme }));
+    persistSessionCookie(Object.assign({}, session, { theme: currentTheme }));
+    syncProfileIdentityUI();
+  };
 
   try {
     const res = await apiPost({
@@ -10118,18 +10267,15 @@ async function handleRemoveProfileAvatar() {
       avatarDriveFileId: localDriveFileId
     });
     if (!res || !res.success) {
-      avatarMutationEpoch = prevAvatarEpoch;
-      session.avatarUrl = prevSessionAvatarUrl;
-      session.avatarDriveFileId = prevSessionDriveFileId;
-      session.avatarRemoved = prevSessionAvatarRemoved;
-      saveProfilePrefs(session.userId, prevPrefs);
-      persistLocalSession(Object.assign({}, session, { theme: currentTheme }));
-      syncProfileIdentityUI();
+      restorePreviousAvatarIfCurrent();
       console.error("[AvatarRemove] Failed:", res && res.message);
       notify("error", "Remove Failed", "Could not remove photo. Please try again.");
       return;
     }
 
+    if (avatarMutationEpoch !== myAvatarEpoch || !session) {
+      return;
+    }
     session.avatarUrl = "";
     session.avatarDriveFileId = "";
     session.avatarRemoved = true;
@@ -10144,6 +10290,13 @@ async function handleRemoveProfileAvatar() {
     if (
       targetDriveFileId &&
       window.SheetKeepDrive &&
+      typeof window.SheetKeepDrive.markFileDeleted === "function"
+    ) {
+      window.SheetKeepDrive.markFileDeleted(targetDriveFileId);
+    }
+    if (
+      targetDriveFileId &&
+      window.SheetKeepDrive &&
       typeof window.SheetKeepDrive.deleteDriveFile === "function"
     ) {
       try {
@@ -10151,7 +10304,10 @@ async function handleRemoveProfileAvatar() {
           typeof window.SheetKeepDrive.getTargetFolderId === "function"
             ? window.SheetKeepDrive.getTargetFolderId()
             : undefined;
-        await window.SheetKeepDrive.deleteDriveFile(targetDriveFileId, { folderId: targetFolderId });
+        await window.SheetKeepDrive.deleteDriveFile(targetDriveFileId, {
+          folderId: targetFolderId,
+          keepTombstoneOnError: true
+        });
         notify("success", "Removed", "Profile photo permanently deleted.");
       } catch (driveErr) {
         const errCode = (driveErr && driveErr.code) ? String(driveErr.code) : "";
@@ -10188,13 +10344,7 @@ async function handleRemoveProfileAvatar() {
     }
   } catch (err) {
     console.error("[AvatarRemove] Request error:", err);
-    avatarMutationEpoch = prevAvatarEpoch;
-    session.avatarUrl = prevSessionAvatarUrl;
-    session.avatarDriveFileId = prevSessionDriveFileId;
-    session.avatarRemoved = prevSessionAvatarRemoved;
-    saveProfilePrefs(session.userId, prevPrefs);
-    persistLocalSession(Object.assign({}, session, { theme: currentTheme }));
-    syncProfileIdentityUI();
+    restorePreviousAvatarIfCurrent();
     notify("error", "Remove Failed", "Something went wrong. Please try again.");
   } finally {
     if (avatarSheetDeleteBtn) {
