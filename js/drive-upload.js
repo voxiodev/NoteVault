@@ -184,15 +184,19 @@ export function createDriveClient(deps = {}) {
       body: formData
     });
 
-    let data = {};
+    let data = null;
     try {
       data = await res.json();
     } catch (_err) {
-      data = {};
+      data = null;
     }
 
-    if (!res.ok || !data || data.success === false) {
-      const msg = (data && data.message) || "Failed to upload photo. Please try again.";
+    if (!res.ok || !data || data.success !== true) {
+      const msg =
+        (data && data.message) ||
+        (!data
+          ? `Upload endpoint returned an invalid response (HTTP ${res.status}).`
+          : "Failed to upload photo. Please try again.");
       const err = new Error(msg);
       err.status = res.status;
       if (data && data.code) err.code = data.code;

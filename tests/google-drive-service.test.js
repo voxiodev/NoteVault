@@ -316,6 +316,15 @@ test("normalizePrivateKey reconstructs valid PEM from spaces, JSON, prefixes, sm
   const b64 = Buffer.from(realPem, "utf8").toString("base64");
   assert.equal(normalizePrivateKey(b64), canonical);
 
+  // 4b. Stripped leading dashes and clipped END footer line (common env/mobile paste quirk)
+  const bodyOnly = canonical
+    .replace("-----BEGIN PRIVATE KEY-----", "")
+    .replace("-----END PRIVATE KEY-----", "")
+    .trim();
+  const mangledHeaderFooter = "-BEGIN PRIVATE KEY-----\n" + bodyOnly + "\n-";
+  assert.equal(normalizePrivateKey(mangledHeaderFooter.replace(/\n/g, "\\n")), canonical);
+  assert.equal(crypto.createPrivateKey(normalizePrivateKey(mangledHeaderFooter)).type, "private");
+
   // 5. Missing header or truncated key returns safe non-secret hint
   assert.equal(describePrivateKeyIssue("0123456789abcdef0123456789abcdef01234567"), "looks like private_key_id instead of private_key");
   assert.equal(describePrivateKeyIssue("-----BEGIN PRIVATE KEY-----\nabcdef"), "missing BEGIN/END PRIVATE KEY header");
@@ -355,3 +364,25 @@ test("handleUploadRequest returns non-secret format hint when GOOGLE_PRIVATE_KEY
   assert.match(result.body.message, /missing BEGIN\/END PRIVATE KEY header/i);
   assert.equal(result.body.message.includes(secretFragment), false);
 });
+
+test("getDriveConfig prefers OAuth2 refresh token mode for personal My Drive folders", () => {
+  const oauthEnv = {
+    GOOGLE_OAUTH_CLIENT_ID: "client-id.apps.googleusercontent.com",
+    GOOGLE_OAUTH_CLIENT_SECRET: "client-secret",
+    GOOGLE_OAUTH_REFRESH_TOKEN: "refresh-token",
+    GOOGLE_DRIVE_FOLDER_ID: "1xcUgdz01v8DIcY06N9hNgMhEEb4jte_H"
+  };
+  const cfg = getDriveConfig(oauthEnv);
+  assert.equal(cfg.ok, true);
+  assert.equal(cfg.mode, "oauth_refresh");
+  assert.equal(cfg.folderId, "1xcUgdz01v8DIcY06N9hNgMhEEb4jte_H");
+
+  const grantErr = extractGoogleDriveErrorInfo(
+    { message: "invalid_grant" },
+    "upload",
+    "oauth_refresh"
+  );
+  assert.equal(grantErr.code, "INVALID_SERVICE_ACCOUNT");
+  assert.match(grantErr.message, /GOOGLE_OAUTH_REFRESH_TOKEN/);
+});
+
