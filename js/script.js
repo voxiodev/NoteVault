@@ -4181,10 +4181,13 @@ function renderWorkspace() {
         sharedKicker.textContent = "Shared by " + (item.ownerName || item.ownerEmail || "User") + " · " + (canEdit ? "Can edit" : "View only");
         top.appendChild(sharedKicker);
 
-        const titleEl = document.createElement("h3");
-        titleEl.className = "note-card-title-clamp font-display text-[13px] sm:text-[15px] font-bold text-white break-words leading-snug";
-        titleEl.textContent = n.Title || "Untitled Note";
-        top.appendChild(titleEl);
+        const cleanSharedTitle = String(n.Title || "").trim();
+        if (cleanSharedTitle) {
+          const titleEl = document.createElement("h3");
+          titleEl.className = "note-card-title-clamp font-display text-[13px] sm:text-[15px] font-bold text-white break-words leading-snug";
+          titleEl.textContent = cleanSharedTitle;
+          top.appendChild(titleEl);
+        }
 
         if (n.Content) {
           const bodyEl = document.createElement("p");
@@ -4338,10 +4341,13 @@ function renderWorkspace() {
 
             const top = document.createElement("div");
             top.className = "min-h-0 flex-1 overflow-hidden";
-            const titleEl = document.createElement("h3");
-            titleEl.className = "note-card-title-clamp font-display text-[13px] sm:text-[15px] font-bold text-white break-words leading-snug";
-            titleEl.textContent = note.Title || "Untitled Note";
-            top.appendChild(titleEl);
+            const cleanArchTitle = String(note.Title || "").trim();
+            if (cleanArchTitle) {
+              const titleEl = document.createElement("h3");
+              titleEl.className = "note-card-title-clamp font-display text-[13px] sm:text-[15px] font-bold text-white break-words leading-snug";
+              titleEl.textContent = cleanArchTitle;
+              top.appendChild(titleEl);
+            }
 
             if (cardThumbSrc) {
               const thumbWrap = document.createElement("div");
@@ -4623,10 +4629,17 @@ function renderWorkspace() {
       const titleRow = document.createElement("div");
       titleRow.className = "flex items-start justify-between gap-1.5";
 
-      const titleEl = document.createElement("h3");
-      titleEl.className = "note-card-title-clamp font-display text-[13px] sm:text-[15px] font-bold text-white break-words leading-snug min-w-0 flex-1";
-      titleEl.textContent = note.Title || "Untitled Note";
-      titleRow.appendChild(titleEl);
+      const cleanCardTitle = String(note.Title || "").trim();
+      if (cleanCardTitle) {
+        const titleEl = document.createElement("h3");
+        titleEl.className = "note-card-title-clamp font-display text-[13px] sm:text-[15px] font-bold text-white break-words leading-snug min-w-0 flex-1";
+        titleEl.textContent = cleanCardTitle;
+        titleRow.appendChild(titleEl);
+      } else {
+        const spacer = document.createElement("div");
+        spacer.className = "min-w-0 flex-1";
+        titleRow.appendChild(spacer);
+      }
 
       if (!isTrash) {
         const headerControls = document.createElement("div");
@@ -5677,7 +5690,11 @@ function renderPublicSharedNote() {
     const viewTitle = document.getElementById("shared-view-title");
     const viewSub = document.getElementById("shared-view-submeta");
     const viewContent = document.getElementById("shared-view-content");
-    if (viewTitle) viewTitle.textContent = n.Title || "Untitled Note";
+    const cleanViewTitle = String(n.Title || "").trim();
+    if (viewTitle) {
+      viewTitle.textContent = cleanViewTitle;
+      viewTitle.classList.toggle("hidden", !cleanViewTitle);
+    }
     if (viewSub) {
       viewSub.textContent = subInfo;
       viewSub.classList.toggle("hidden", !subInfo);
@@ -6604,8 +6621,14 @@ function startNewNoteFromFab(mode) {
     if (imgInput) imgInput.click();
   } else {
     window.setTimeout(() => {
-      const editorEl = document.getElementById("edit-content-editor");
-      if (editorEl) editorEl.focus();
+      const titleInputEl = document.getElementById("edit-title");
+      if (titleInputEl) {
+        titleInputEl.focus();
+        try {
+          const len = titleInputEl.value.length;
+          titleInputEl.setSelectionRange(len, len);
+        } catch (err) {}
+      }
     }, 60);
   }
 }
@@ -6874,7 +6897,7 @@ document.getElementById("composer-form").addEventListener("submit", async (e) =>
     User_ID: session.userId,
     Date_Time: istNow,
     Updated_At: istNow,
-    Title: rawTitle || "Untitled Note",
+    Title: rawTitle,
     Category: category,
     Content: content,
     Color: colorOnCreate,
@@ -8708,7 +8731,7 @@ function duplicateCurrentEditNote() {
   if (!session) return;
   if (editChecklistMode) syncChecklistToHiddenInput();
   else syncEditorToHiddenInput();
-  const title = (document.getElementById("edit-title").value || "").trim() || "Untitled Note";
+  const title = (document.getElementById("edit-title").value || "").trim();
   const category = (document.getElementById("edit-category").value || "").trim() || "General";
   const content = (document.getElementById("edit-content").value || "").trim();
   const istNow = formatIST(new Date());
@@ -8719,7 +8742,7 @@ function duplicateCurrentEditNote() {
     User_ID: session.userId,
     Date_Time: istNow,
     Updated_At: istNow,
-    Title: title + " (Copy)",
+    Title: title ? title + " (Copy)" : "",
     Category: category,
     Content: content,
     Color: editColor,
@@ -10717,10 +10740,13 @@ function renderProfileArchive() {
 
     const top = document.createElement("div");
     top.className = "min-h-0 flex-1 overflow-hidden";
-    const titleEl = document.createElement("h3");
-    titleEl.className = "note-card-title-clamp font-display text-[13px] sm:text-[15px] font-bold text-white break-words leading-snug";
-    titleEl.textContent = note.Title || "Untitled Note";
-    top.appendChild(titleEl);
+    const cleanProfArchTitle = String(note.Title || "").trim();
+    if (cleanProfArchTitle) {
+      const titleEl = document.createElement("h3");
+      titleEl.className = "note-card-title-clamp font-display text-[13px] sm:text-[15px] font-bold text-white break-words leading-snug";
+      titleEl.textContent = cleanProfArchTitle;
+      top.appendChild(titleEl);
+    }
 
     const cardMeta = getNoteMeta(note.Note_ID);
     const cardImgAtts = getMergedCardAttachments(note, cardMeta).filter((a) => {
@@ -11574,7 +11600,7 @@ if (sharedEditForm) {
       const res = await apiPost({
         action: "edit_public_share",
         token: publicShareToken,
-        title: title || "Untitled Note",
+        title: title,
         content,
         updatedAt: formatIST(new Date()),
         editorName: (session && session.fullName) || "Shared link editor"
@@ -11881,7 +11907,7 @@ async function persistCurrentEditNote(options) {
         sessionToken: session.sessionToken,
         ownerId: sharedOwnerId,
         noteId: noteId,
-        title: title || "Untitled Note",
+        title: title,
         content,
         updatedAt: istNow
       });
@@ -11913,7 +11939,7 @@ async function persistCurrentEditNote(options) {
   mutationEpoch++;
   const nextReminderAt = getNoteReminderAt({ Reminder_At: editReminderAt });
   const editSnapshot = {
-    Title: title || "Untitled Note",
+    Title: title,
     Category: category,
     Content: content,
     Color: editColor,
@@ -13448,7 +13474,8 @@ function copySelectedNotes() {
 
   selected.forEach((orig, idx) => {
     const copyId = "TEMP_" + Date.now() + "_" + idx + "_" + Math.random().toString(36).slice(2, 6);
-    const title = (String(orig.Title || "").trim() || "Untitled Note") + " (Copy)";
+    const cleanOrigTitle = String(orig.Title || "").trim();
+    const title = cleanOrigTitle ? cleanOrigTitle + " (Copy)" : "";
     const category = String(orig.Category || "").trim() || "General";
     const content = String(orig.Content || "").trim();
     const color = orig.Color || "white";

@@ -538,7 +538,7 @@ function buildShareNoteSnapshot(sourceNote, fallbackUpdatedAt) {
   // Privacy rule: NEVER include Category / labels in shared note payloads
   return {
     Title: clampString(
-      String(src.Title !== undefined ? src.Title : src.title || "Untitled Note").trim() || "Untitled Note",
+      String(src.Title !== undefined ? src.Title : src.title || "").trim(),
       500
     ),
     Content: clampString(src.Content !== undefined ? src.Content : src.content || "", 100000),
@@ -2009,12 +2009,19 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
         await firestoreOps.updateDocById("users", uid, { lastDeviceId: incomingSub, latestDeviceId: incomingSub });
       }
 
+      const cleanTitle = clampString(String(params.title || "").trim(), 500);
+      const cleanContent = clampString(params.content || "", 100000);
+      const cleanAttachments = clampString(params.attachments || "", 20000);
+      if (!cleanTitle && !cleanContent.trim() && !cleanAttachments.trim()) {
+        return { success: false, code: "EMPTY_NOTE", message: "Note must have a title, content, or attachment." };
+      }
+
       const noteDoc = {
         Note_ID: noteId,
         User_ID: uid,
-        Title: clampString(String(params.title || "").trim() || "Untitled Note", 500),
+        Title: cleanTitle,
         Category: clampString(String(params.category || "General").trim() || "General", 300),
-        Content: clampString(params.content || "", 100000),
+        Content: cleanContent,
         Color: normalizeColor(params.color),
         Background: normalizeBackground(params.background),
         Status: "Active",
@@ -2027,7 +2034,7 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
         Subscription_ID: resolvedSub,
         Reminder_Sent: normRem ? "No" : "",
         Reminder_Error: "",
-        Attachments: clampString(params.attachments || "", 20000),
+        Attachments: cleanAttachments,
         updatedAtMs: now
       };
 
@@ -2071,8 +2078,8 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
         Status: existing.Status,
         Title:
           params.title !== undefined
-            ? clampString(String(params.title || "").trim() || "Untitled Note", 500)
-            : clampString(existing.Title || "Untitled Note", 500),
+            ? clampString(String(params.title || "").trim(), 500)
+            : clampString(existing.Title || "", 500),
         Category:
           params.category !== undefined
             ? clampString(String(params.category || "General").trim() || "General", 300)
@@ -2705,7 +2712,10 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
       }
 
       const istNow = formatIST(new Date(nowFn()));
-      const nextTitle = clampString(String(params.title || normNote.Title || "").trim() || "Untitled Note", 500);
+      const nextTitle = clampString(
+        params.title !== undefined ? String(params.title || "").trim() : String(normNote.Title || "").trim(),
+        500
+      );
       const nextContent = clampString(params.content !== undefined ? params.content : normNote.Content, 100000);
       const editorName = String(params.editorName || "Shared link editor").trim().slice(0, 80);
 
@@ -2770,7 +2780,10 @@ export function createFirestoreBackend({ firestoreOps, nowFn = () => Date.now() 
       }
 
       const istNow = formatIST(new Date(nowFn()));
-      const nextTitle = clampString(String(params.title || normNote.Title || "").trim() || "Untitled Note", 500);
+      const nextTitle = clampString(
+        params.title !== undefined ? String(params.title || "").trim() : String(normNote.Title || "").trim(),
+        500
+      );
       const nextContent = clampString(params.content !== undefined ? params.content : normNote.Content, 100000);
       const editorName = String(check.userDoc.data.fullName || "Collaborator").slice(0, 120);
 
