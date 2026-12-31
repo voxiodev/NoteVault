@@ -4,6 +4,7 @@ const {
   normalizePrivateKey,
   getDriveConfig,
   resolveFirebaseProjectId,
+  extractGoogleDriveErrorInfo,
   detectImageMimeFromMagicBytes,
   buildDirectImageUrl,
   handleUploadRequest,
@@ -209,4 +210,77 @@ test("resolveFirebaseProjectId ignores commented placeholder and falls back to a
   assert.equal(resolveFirebaseProjectId({}), "notevault-250e4");
   assert.equal(resolveFirebaseProjectId({ FIREBASE_PROJECT_ID: "custom-proj-123" }), "custom-proj-123");
 });
+
+test("normalizePrivateKey handles double-escaped newlines and trailing commas", () => {
+  const messy = '"-----BEGIN PRIVATE KEY-----\\\\nabc123\\\\n-----END PRIVATE KEY-----\\\\n",';
+  assert.equal(
+    normalizePrivateKey(messy),
+    "-----BEGIN PRIVATE KEY-----\nabc123\n-----END PRIVATE KEY-----\n"
+  );
+});
+
+test("extractGoogleDriveErrorInfo maps quota, PEM key, invalid_grant, and disabled API errors clearly", () => {
+  const quota = extractGoogleDriveErrorInfo({
+    code: 403,
+    errors: [{ reason: "storageQuotaExceeded", message: "Service Accounts do not have storage quota." }]
+  });
+  assert.equal(quota.code, "STORAGE_QUOTA_EXCEEDED");
+  assert.equal(quota.status, 403);
+
+  const badKey = extractGoogleDriveErrorInfo({
+    code: "ERR_OSSL_UNSUPPORTED",
+    message: "error:1E08010C:DECODER routines::unsupported"
+  });
+  assert.equal(badKey.code, "INVALID_PRIVATE_KEY");
+
+  const grant = extractGoogleDriveErrorInfo({
+    message: "invalid_grant: Invalid JWT Signature."
+  });
+  assert.equal(grant.code, "INVALID_SERVICE_ACCOUNT");
+  assert.equal(grant.status, 401);
+
+  const disabled = extractGoogleDriveErrorInfo({
+    response: {
+      status: 403,
+      data: { error: { errors: [{ reason: "accessNotConfigured" }], message: "Google Drive API has not been used." } }
+    }
+  });
+  assert.equal(disabled.code, "DRIVE_API_DISABLED");
+});
+
+test("handleUploadRequest sends binary non-objectMode stream and succeeds even if permissions call warns", async () => {
+  let receivedObjectMode = null;
+
+  const result = await handleUploadRequest(
+    { method: "POST", headers: {} },
+    {
+      env: VALID_ENV,
+      logger: SILENT_LOGGER,
+      parsedUpload: {
+        fields: { userId: "user_1", sessionToken: "tok_1" },
+        file: { filename: "pic.jpg", mimeType: "image/jpeg", buffer: VALID_JPEG }
+      },
+      sessionVerifier: async () => ({ ok: true, userId: "user_1", ownedAvatarIds: new Set() }),
+      driveClientFactory: () => ({
+        files: {
+          async create(args) {
+            receivedObjectMode = args.media.body.readableObjectMode;
+            return { data: { id: "binaryStreamId_001", parents: [VALID_ENV.GOOGLE_DRIVE_FOLDER_ID] } };
+          }
+        },
+        permissions: {
+          async create() {
+            throw new Error("Transient permission warning");
+          }
+        }
+      })
+    }
+  );
+
+  assert.equal(receivedObjectMode, false);
+  assert.equal(result.status, 200);
+  assert.equal(result.body.success, true);
+  assert.equal(result.body.fileId, "binaryStreamId_001");
+});
+
 
