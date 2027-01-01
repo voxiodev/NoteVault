@@ -386,3 +386,27 @@ test("getDriveConfig prefers OAuth2 refresh token mode for personal My Drive fol
   assert.match(grantErr.message, /GOOGLE_OAUTH_REFRESH_TOKEN/);
 });
 
+test("parseMultipartUpload handles pre-buffered req.rawBody on serverless runtimes", async () => {
+  const { parseMultipartUpload } = require("../lib/google-drive-service");
+  const boundary = "----NoteVaultTestBoundary";
+  const body = Buffer.concat([
+    Buffer.from(
+      `--${boundary}\r\n` +
+      `Content-Disposition: form-data; name="userId"\r\n\r\nuser_raw_1\r\n` +
+      `--${boundary}\r\n` +
+      `Content-Disposition: form-data; name="file"; filename="avatar.jpg"\r\n` +
+      `Content-Type: image/jpeg\r\n\r\n`
+    ),
+    VALID_JPEG,
+    Buffer.from(`\r\n--${boundary}--\r\n`)
+  ]);
+  const parsed = await parseMultipartUpload({
+    headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+    rawBody: body
+  });
+  assert.equal(parsed.fields.userId, "user_raw_1");
+  assert.ok(parsed.file);
+  assert.equal(parsed.file.filename, "avatar.jpg");
+  assert.equal(Buffer.compare(parsed.file.buffer, VALID_JPEG), 0);
+});
+

@@ -220,6 +220,64 @@ function sanitizeStealthText(text, fallback) {
   return raw;
 }
 
+function formatUploadErrorForUi(err) {
+  const code = String((err && err.code) || "").trim().toUpperCase();
+  const status = Number((err && err.status) || 0);
+  const rawMsg = String((err && err.message) || "").trim();
+
+  if (code === "UPLOAD_NOT_CONFIGURED") {
+    return "Cloud photo storage is not configured on this server (missing hosting environment variables).";
+  }
+  if (code === "STORAGE_QUOTA_EXCEEDED") {
+    return "Photo storage auth needs OAuth2 credentials on this server (Service Account has no quota for personal folders).";
+  }
+  if (code === "INVALID_SERVICE_ACCOUNT") {
+    return "Photo storage login token is invalid or expired on this server. Check your hosting credentials.";
+  }
+  if (code === "INVALID_PRIVATE_KEY") {
+    return "Photo storage key format is invalid in your hosting environment variables.";
+  }
+  if (code === "DRIVE_API_DISABLED") {
+    return "Photo storage API is disabled for this project in Google Cloud Console.";
+  }
+  if (code === "FOLDER_ACCESS_DENIED") {
+    return "Photo storage folder could not be accessed (HTTP " + (status || 403) + "). Check folder ID and permissions.";
+  }
+  if (code === "FORBIDDEN_ORIGIN") {
+    return "Upload was blocked due to a domain mismatch. Reload the app and try again.";
+  }
+  if (code === "UNAUTHORIZED") {
+    return "Your session expired. Please sign out and sign in again to upload.";
+  }
+  if (code === "AUTH_UNAVAILABLE") {
+    return "Could not verify your session right now. Please try again in a moment.";
+  }
+  if (code === "FILE_TOO_LARGE" || status === 413) {
+    return "Image is too large to upload. Please pick a smaller photo.";
+  }
+  if (code === "INVALID_FILE_TYPE") {
+    return "Only valid JPEG, PNG, WebP, or GIF images are allowed.";
+  }
+  if (code === "UPLOAD_INTERNAL_ERROR") {
+    return "Upload server error on this hosting deployment. Check server logs and environment variables.";
+  }
+  if (status === 404) {
+    return "Upload endpoint was not found on this deployment (HTTP 404).";
+  }
+  if (status === 504) {
+    return "Upload timed out on the server (HTTP 504). Please try again.";
+  }
+  if (/failed to fetch|networkerror|load failed/i.test(rawMsg)) {
+    return "Network error while uploading. Check your internet connection and try again.";
+  }
+  if (rawMsg && !FORBIDDEN_UI_TERMS_RE.test(rawMsg)) {
+    return rawMsg;
+  }
+  return status
+    ? "Photo upload failed (HTTP " + status + "). Check hosting environment variables and try again."
+    : "Something went wrong. Please try again.";
+}
+
 function getSafeImageSrc(raw) {
   const s = String(raw || "").trim();
   if (!s) return "";
@@ -8379,7 +8437,7 @@ async function attachFilesToCurrentNote(fileList, _preferCloud, mediaKind) {
     notify("success", "Saved successfully!", uploadedCount + " " + label.replace(/^[A-Za-z]+\s/, (m) => m.toLowerCase()));
   } catch (err) {
     console.error("[NoteUpload] Failed to attach media:", err);
-    notify("error", "Upload Failed", (err && err.message) || "Something went wrong. Please try again.");
+    notify("error", "Upload Failed", formatUploadErrorForUi(err));
   } finally {
     setUploadStatus(false);
   }
@@ -9424,7 +9482,7 @@ function duplicateCurrentEditNote() {
             notify("success", "Recording Saved", "Voice memo saved to this note.");
           } catch (err) {
             console.error("[AudioUpload] Failed to save voice memo:", err);
-            notify("error", "Upload Failed", (err && err.message) || "Something went wrong. Please try again.");
+            notify("error", "Upload Failed", formatUploadErrorForUi(err));
           } finally {
             setUploadStatus(false);
           }
@@ -10399,7 +10457,7 @@ async function saveCroppedAvatar() {
   } catch (err) {
     setAvatarCropBusy(false);
     console.error("[AvatarUpload] Failed to upload avatar:", err);
-    notify("error", "Upload Failed", (err && err.message) || "Something went wrong. Please try again.");
+    notify("error", "Upload Failed", formatUploadErrorForUi(err));
   } finally {
     if (profileAvatarBtn) profileAvatarBtn.disabled = false;
   }
